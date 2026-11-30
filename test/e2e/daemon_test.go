@@ -7,7 +7,6 @@ package e2e
 import (
 	"context"
 	"net"
-	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -23,14 +22,11 @@ import (
 
 const (
 	arkURL       = "localhost:7070"
-	emulatorURL  = "localhost:7073"
 	electrumURL  = "tcp://localhost:50001"
 	explorerURL  = "http://localhost:3000"
 	arkdAdminURL = "http://localhost:7071"
 	password     = "password"
 )
-
-var arkdEmulates = os.Getenv("ARKD_EMULATES") == "true"
 
 type executor struct {
 	cfg      config.Config
@@ -49,7 +45,7 @@ func start(t *testing.T, tweak ...func(*config.Config)) executor {
 	sealing, err := btcec.NewPrivateKey()
 	require.NoError(t, err)
 	cfg := config.Default()
-	cfg.Version, cfg.DatabaseURL, cfg.ArkURL, cfg.EmulatorURL, cfg.ElectrumURL = "e2e", daemon.DatabaseURL(), arkURL, emulatorURL, electrumURL
+	cfg.Version, cfg.DatabaseURL, cfg.ArkURL, cfg.ElectrumURL = "e2e", daemon.DatabaseURL(), arkURL, electrumURL
 	cfg.MaxDelegations, cfg.RetryDelay, cfg.PruneAfter, cfg.PublicRateLimit = 50_000, 5*time.Second, 0, 0
 	cfg.BatchCosignerKey, cfg.SealingKey = batchCosigner, sealing
 	daemon.ResetDatabase(t, cfg.DatabaseURL)

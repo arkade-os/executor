@@ -50,13 +50,12 @@ make regtest-up
 
 This starts Nigiri and the Compose dependencies, then initializes, unlocks and funds arkd.
 
-The daemon always runs with the stack's standalone emulator, which signs the templates in
-`templates/emulator/` and the fixtures naming `<EMULATOR_KEY:fn>`. With `ARKD_EMULATES=true` in the
-environment (`ARKD_EMULATES=true skills/verify-executor/scripts/verify.sh e2e ...`) the renewal and
-boarding scenarios use the templates in `templates/`, whose leaves arkd emulates, while the claim
-and onchain scenarios stay on the standalone emulator: this needs arkd images whose signer
-emulates, selected with `ARKD_IMAGE`, `ARKD_WALLET_IMAGE` and `ARKD_SIGNER_IMAGE` before
-`make regtest-up`. A change to signing, forfeits or the emulator port is verified both ways.
+The e2e daemon runs without `EXECUTOR_EMULATOR_URL`: arkd's signer emulates every covenant, so the
+scenarios use the templates in `templates/` and fixtures whose `<EMULATOR_KEY:fn>` leaves the tests
+rewrite to `<OPERATOR_KEY:fn>`. This needs arkd images whose signer emulates, selected with
+`ARKD_IMAGE`, `ARKD_WALLET_IMAGE` and `ARKD_SIGNER_IMAGE` before `make regtest-up`. Three scenarios
+(`TestStandaloneEmulator*`: an intent, an offchain and an onchain transaction) start the daemon with
+`EXECUTOR_EMULATOR_URL` and are signed by the stack's standalone emulator.
 
 ## Doctor
 

@@ -30,17 +30,6 @@ func TestVHTLCClaimIsPrompt(t *testing.T) {
 	require.Less(t, took, 30*time.Second)
 }
 
-func TestVHTLCClaimThroughArkd(t *testing.T) {
-	if !arkdEmulates {
-		t.Skip("needs an arkd whose signer emulates")
-	}
-	doc := bytes.ReplaceAll(
-		fixture(t, "vhtlc_claim.json"), []byte("<EMULATOR_KEY:"), []byte("<OPERATOR_KEY:"),
-	)
-	paid, _ := swapClaim(t, start(t), doc)
-	require.EqualValues(t, 10_000, paid.Amount)
-}
-
 func TestStreamClaim(t *testing.T) {
 	d := start(t)
 	claim := registerTemplate(t, d, "claim.json")

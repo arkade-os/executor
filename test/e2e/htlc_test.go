@@ -19,9 +19,6 @@ import (
 )
 
 func TestHTLCSettlesAVirtualOutput(t *testing.T) {
-	if !arkdEmulates {
-		t.Skip("needs an arkd whose signer emulates")
-	}
 	for _, f := range []struct {
 		template string
 		refund   bool
@@ -51,9 +48,6 @@ func TestHTLCSettlesAVirtualOutput(t *testing.T) {
 }
 
 func TestHTLCSwapsAnAsset(t *testing.T) {
-	if !arkdEmulates {
-		t.Skip("needs an arkd whose signer emulates")
-	}
 	for _, f := range []struct {
 		template string
 		refund   bool
@@ -88,9 +82,6 @@ func TestHTLCSwapsAnAsset(t *testing.T) {
 }
 
 func TestHTLCSettlesAnL1Output(t *testing.T) {
-	if !arkdEmulates {
-		t.Skip("needs an arkd whose signer emulates")
-	}
 	for _, template := range []string{"claim_onchain.json", "refund_onchain.json"} {
 		t.Run(template, func(t *testing.T) {
 			d := start(t)

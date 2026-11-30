@@ -22,7 +22,7 @@ func TestOnchainDelegationIsSignedAndBroadcast(t *testing.T) {
 	d := start(t)
 	doc, err := os.ReadFile("../../internal/core/domain/execution/testdata/onchain_arkade.json")
 	require.NoError(t, err)
-	w := registerDelegation(t, d, registerDocument(t, d, doc), nil)
+	w := registerDelegation(t, d, registerDocument(t, d, emulatedByArkd(doc)), nil)
 	faucet(t, w.Inputs[0].Address, 20_000)
 
 	require.Eventually(t, func() bool {
@@ -38,7 +38,7 @@ func TestOnchainExitPaysTheOwnerAfterTheDelay(t *testing.T) {
 	key, err := btcec.NewPrivateKey()
 	require.NoError(t, err)
 	program := schnorr.SerializePubKey(key.PubKey())
-	w := registerDelegation(t, d, registerDocument(t, d, doc), map[string]string{
+	w := registerDelegation(t, d, registerDocument(t, d, emulatedByArkd(doc)), map[string]string{
 		"owner_program": hex.EncodeToString(program), "exit_delay": daemon.ScriptNum(3),
 		"max_fee": daemon.ScriptNum(1000),
 	})

@@ -69,7 +69,7 @@ func registerDocument(t *testing.T, d executor, doc []byte) string {
 func fixture(t *testing.T, file string) []byte {
 	t.Helper()
 	dirs := []string{
-		filepath.Join("..", "..", "pkg", "template", "testdata"), defaultTemplates(),
+		filepath.Join("..", "..", "pkg", "template", "testdata"), filepath.Join("..", "..", "templates"),
 		filepath.Join("..", "..", "templates", "emulator"),
 	}
 	for _, dir := range dirs {
@@ -78,17 +78,14 @@ func fixture(t *testing.T, file string) []byte {
 			continue
 		}
 		require.NoError(t, err)
-		return doc
+		return emulatedByArkd(doc)
 	}
 	require.Fail(t, "no fixture "+file)
 	return nil
 }
 
-func defaultTemplates() string {
-	if arkdEmulates {
-		return filepath.Join("..", "..", "templates")
-	}
-	return filepath.Join("..", "..", "templates", "emulator")
+func emulatedByArkd(doc []byte) []byte {
+	return bytes.ReplaceAll(doc, []byte("<EMULATOR_KEY:"), []byte("<OPERATOR_KEY:"))
 }
 
 func artifacts(t *testing.T) map[string][]byte {
@@ -97,7 +94,7 @@ func artifacts(t *testing.T) map[string][]byte {
 		filepath.Join("..", "..", "pkg", "template", "testdata", "artifacts", "*.json"),
 	)
 	require.NoError(t, err)
-	defaults, err := filepath.Glob(filepath.Join(defaultTemplates(), "artifacts", "*.json"))
+	defaults, err := filepath.Glob(filepath.Join("..", "..", "templates", "artifacts", "*.json"))
 	require.NoError(t, err)
 	paths = append(paths, defaults...)
 	docs := map[string][]byte{}
@@ -344,7 +341,7 @@ func keysOf(t *testing.T, d executor) template.Keys {
 	info, err := d.client.GetInfo(t.Context(), &executorv1.GetInfoRequest{})
 	require.NoError(t, err)
 	return template.Keys{
-		Operator: parseKey(t, info.OperatorPubkey), Emulator: parseKey(t, info.EmulatorPubkey),
+		Operator:      parseKey(t, info.OperatorPubkey),
 		BatchCosigner: parseKey(t, info.BatchCosignerPubkey),
 	}
 }
