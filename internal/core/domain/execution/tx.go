@@ -336,9 +336,8 @@ func (in *Intent) proofInputs() []intent.Input {
 	return inputs
 }
 
-// forfeitLocks is the vtxo's nSequence and the forfeit's nLockTime, which arkd rebuilds from a
-// CLTV multisig leaf.
-func forfeitLocks(leaf []byte) (uint32, uint32, error) {
+// arkd rebuilds the vtxo's nSequence and the forfeit's nLockTime from a CLTV multisig leaf.
+func forfeitLocks(leaf []byte) (sequence, locktime uint32, err error) {
 	closure, err := script.DecodeClosure(leaf)
 	if err != nil {
 		return 0, 0, fmt.Errorf("forfeit leaf: %w", err)

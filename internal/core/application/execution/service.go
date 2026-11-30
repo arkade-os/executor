@@ -299,7 +299,7 @@ func (s *Service) handle(ev any, now time.Time) {
 		log.WithFields(log.Fields{"txid": ev.Txid, "outputs": len(ev.Outputs)}).
 			Debug("script event")
 		s.update(scriptsOf(ev.Outputs), now, func(w delegation.Watched) []delegation.Coin {
-			return syncVtxos(w, ev.Outputs, false, s.ownerAt(w, now))
+			return syncVtxos(w, ev.Outputs, false, s.ownerOf(w, now, delegation.Attempt{}))
 		})
 	case ports.ChainEvent:
 		s.chainEvent(ev, now)
@@ -324,7 +324,7 @@ func (s *Service) handle(ev any, now time.Time) {
 			slices.Collect(maps.Keys(ev)),
 			now,
 			func(w delegation.Watched) []delegation.Coin {
-				return syncVtxos(w, ev[w.Script], true, s.ownerAt(w, now))
+				return syncVtxos(w, ev[w.Script], true, s.ownerOf(w, now, delegation.Attempt{}))
 			},
 		)
 	case delegation.Delegation:
@@ -843,8 +843,9 @@ func (s *Service) move(
 ) error {
 	var moved []delegation.Coin
 	for _, w := range watched {
+		owner := s.ownerOf(w, now, failed)
 		for _, c := range w.Coins {
-			o := s.owner(w, c, now, failed)
+			o := owner(c)
 			if o.DelegationID == c.DelegationID && o.Input == c.Input {
 				continue
 			}
@@ -863,41 +864,46 @@ func (s *Service) move(
 	return nil
 }
 
-func (s *Service) owner(
-	w delegation.Watched, c delegation.Coin, now time.Time, failed delegation.Attempt,
-) delegation.Claim {
-	if len(w.Claims) == 1 {
-		return w.Claims[0]
-	}
-	type when struct {
-		at  time.Time
-		now bool
-	}
-	dues := make(map[delegation.Claim]when, len(w.Claims))
-	for _, cl := range w.Claims {
-		inst, err := s.delegations.Instance(s.ctx, cl.DelegationID)
-		if err != nil || inst.Disabled {
-			dues[cl] = when{at: never}
-			continue
+func (s *Service) ownerOf(
+	w delegation.Watched, now time.Time, failed delegation.Attempt,
+) func(delegation.Coin) delegation.Claim {
+	var instances map[delegation.Claim]*delegationapp.Instance
+	return func(c delegation.Coin) delegation.Claim {
+		if len(w.Claims) == 1 {
+			return w.Claims[0]
 		}
-		c.DelegationID, c.Input = cl.DelegationID, cl.Input
-		at := dueAt(inst.Template, c, now)
-		if retry := now.Add(s.limits.RetryDelay); cl.DelegationID == failed.DelegationID &&
-			slices.Contains(failed.Coins, c.Outpoint) && retry.After(at) {
-			at = retry
+		if instances == nil {
+			instances = s.instances(w.Claims)
 		}
-		final := s.tip.Final(cl.Locktime) && s.tip.Final(arklib.AbsoluteLocktime(cl.TxLocktime))
-		dues[cl] = when{at: at, now: final}
+		return w.Owner(func(cl delegation.Claim) (time.Time, bool) {
+			inst := instances[cl]
+			if inst == nil {
+				return never, false
+			}
+			c.DelegationID, c.Input = cl.DelegationID, cl.Input
+			due := dueAt(inst.Template, c, now)
+			if retry := now.Add(s.limits.RetryDelay); cl.DelegationID == failed.DelegationID &&
+				slices.Contains(failed.Coins, c.Outpoint) && retry.After(due) {
+				due = retry
+			}
+			spendable := s.tip.Final(cl.Locktime) &&
+				s.tip.Final(arklib.AbsoluteLocktime(cl.TxLocktime))
+			return due, spendable
+		})
 	}
-	return w.Owner(func(cl delegation.Claim) (time.Time, bool) { return dues[cl].at, dues[cl].now })
 }
 
-func (s *Service) ownerAt(
-	w delegation.Watched, now time.Time,
-) func(delegation.Coin) delegation.Claim {
-	return func(c delegation.Coin) delegation.Claim {
-		return s.owner(w, c, now, delegation.Attempt{})
+func (s *Service) instances(
+	claims []delegation.Claim,
+) map[delegation.Claim]*delegationapp.Instance {
+	instances := make(map[delegation.Claim]*delegationapp.Instance, len(claims))
+	for _, cl := range claims {
+		if inst, err := s.delegations.Instance(s.ctx, cl.DelegationID); err == nil &&
+			!inst.Disabled {
+			instances[cl] = inst
+		}
 	}
+	return instances
 }
 
 // chainEvent applies a new tip to the onchain coins, or has the script listed when its status is
@@ -959,7 +965,7 @@ func (s *Service) reconcileOnchain(ev unspents, now time.Time) {
 	}
 	delete(s.inflight, ev.script)
 	if !s.update([]string{ev.script}, now, func(w delegation.Watched) []delegation.Coin {
-		return syncUtxos(w, ev.utxos, s.tip, now, s.ownerAt(w, now))
+		return syncUtxos(w, ev.utxos, s.tip, now, s.ownerOf(w, now, delegation.Attempt{}))
 	}) {
 		return
 	}

@@ -48,7 +48,7 @@ func NewDaemon(ctx context.Context, cfg Config) (_ *Daemon, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("arkd info: %w", err)
 	}
-	emu, emulatorKey, err := emulators(ctx, ark, arkInfo.SignerPubkey, standalone)
+	emu, emulatorKey, err := newEmulator(ctx, ark, arkInfo.SignerPubkey, standalone)
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +170,7 @@ func (d *Daemon) connect(
 	return ark, indexer, chain, emu, nil
 }
 
-func emulators(
+func newEmulator(
 	ctx context.Context, ark ports.Signer, signerKey *btcec.PublicKey, standalone ports.Emulator,
 ) (ports.Emulator, *btcec.PublicKey, error) {
 	arkdEmulator := arkd.NewEmulator(ark)

@@ -761,7 +761,7 @@ func TestUnspentCovenants(t *testing.T) {
 			)
 			require.NoError(t, err)
 			def := inst.tmpl.inputs[0].contract.def
-			require.Len(t, unspentCovenants(def, inst.contracts[0], f.spent), f.revealed)
+			require.Len(t, unspentCovenants(def, f.spent), f.revealed)
 		})
 	}
 }

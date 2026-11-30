@@ -15,7 +15,6 @@ import (
 	"github.com/arkade-os/arkd/pkg/ark-lib/asset"
 	"github.com/arkade-os/arkd/pkg/ark-lib/extension"
 	"github.com/arkade-os/arkd/pkg/ark-lib/script"
-	"github.com/arkade-os/emulator/pkg/arkade"
 	"github.com/arkade-os/executor/internal/core/domain/delegation"
 	"github.com/arkade-os/executor/pkg/template"
 	"github.com/btcsuite/btcd/address/v2"
@@ -240,14 +239,6 @@ func newVHTLC(t *testing.T, doc []byte, artifacts map[string][]byte) claim {
 		emulator:      emulator,
 		batchCosigner: batchCosigner,
 	}
-}
-
-func tweaked(signer *btcec.PublicKey, hashes ...[]byte) []*btcec.PublicKey {
-	keys := make([]*btcec.PublicKey, len(hashes))
-	for i, h := range hashes {
-		keys[i] = arkade.ComputeArkadeScriptPublicKey(signer, h)
-	}
-	return keys
 }
 
 func decode(t *testing.T, tx delegation.Tx) *psbt.Packet {

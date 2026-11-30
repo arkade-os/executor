@@ -14,11 +14,11 @@ func TestOwner(t *testing.T) {
 	locktime := now.Add(2 * time.Hour)
 	refund, claim := Claim{DelegationID: 3}, Claim{DelegationID: 5}
 	for _, tc := range []struct {
-		name   string
-		claims []Claim
-		due    map[int64]time.Time // absent: due now
-		later  []int64             // cannot spend now
-		want   int64
+		name        string
+		claims      []Claim
+		dueLater    map[int64]time.Time
+		unspendable []int64
+		want        int64
 	}{
 		{name: "one", claims: []Claim{{DelegationID: 4}}, want: 4},
 		{
@@ -37,33 +37,33 @@ func TestOwner(t *testing.T) {
 		},
 		{
 			name: "a claim registered after the refund", claims: []Claim{refund, claim}, want: 5,
-			due: map[int64]time.Time{3: locktime}, later: []int64{3},
+			dueLater: map[int64]time.Time{3: locktime}, unspendable: []int64{3},
 		},
 		{
 			name: "a claim due before the refund's locktime", claims: []Claim{refund, claim}, want: 5,
-			due: map[int64]time.Time{3: locktime},
+			dueLater: map[int64]time.Time{3: locktime},
 		},
 		{
 			name: "past the locktime, a claim retrying later", claims: []Claim{refund, claim}, want: 3,
-			due: map[int64]time.Time{3: locktime, 5: locktime.Add(time.Second)},
+			dueLater: map[int64]time.Time{3: locktime, 5: locktime.Add(time.Second)},
 		},
 		{
 			name: "a claim that never can", claims: []Claim{refund, claim}, want: 3,
-			due: map[int64]time.Time{3: locktime, 5: locktime.Add(time.Hour)}, later: []int64{3, 5},
+			dueLater: map[int64]time.Time{3: locktime, 5: locktime.Add(time.Hour)}, unspendable: []int64{3, 5},
 		},
 		{
 			name: "due first over spawned", want: 2,
-			claims: []Claim{{DelegationID: 1, Spawned: true}, {DelegationID: 2}},
-			due:    map[int64]time.Time{1: now.Add(time.Minute)},
+			claims:   []Claim{{DelegationID: 1, Spawned: true}, {DelegationID: 2}},
+			dueLater: map[int64]time.Time{1: now.Add(time.Minute)},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			due := func(c Claim) (time.Time, bool) {
-				at, ok := tc.due[c.DelegationID]
+				at, ok := tc.dueLater[c.DelegationID]
 				if !ok {
 					at = now
 				}
-				return at, !slices.Contains(tc.later, c.DelegationID)
+				return at, !slices.Contains(tc.unspendable, c.DelegationID)
 			}
 			require.Equal(t, tc.want, Watched{Claims: tc.claims}.Owner(due).DelegationID)
 		})

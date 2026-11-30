@@ -8,14 +8,13 @@ in one daemon behind `ports.Emulator`, a router choosing by the leaf a transacti
 the application free of branches on which one signs. The default templates (`renew`, `board` for
 non-interactive boarding, and the VHTLC claim stream `claim`) are registered at startup, from
 [`templates/`](templates) for arkd and from [`templates/emulator/`](templates/emulator) when
-`EXECUTOR_EMULATOR_URL` is set.
-An onchain template is registered by its document like any other: the daemon watches
-its input addresses and the emulator signs the spend. Port
-7080 is the public API, 7081 the admin API and UI: keep it private. Treat signing, forfeit, sweep
-and fee code as code that moves money. When your Ark knowledge disagrees with the repo, trust the
-code but if you think the code is buggy and conflicts with repo intentions then ask a human. For
-terms like VTXO, batch, intent, forfeit or boarding, see the
-[Arkade glossary](https://docs.arkadeos.com/learn/glossary).
+`EXECUTOR_EMULATOR_URL` is set. An onchain template is registered by its document like any other:
+the daemon watches its input addresses, and arkd cosigns and broadcasts the spend or the standalone
+emulator cosigns it and the daemon broadcasts. Port 7080 is the public API, 7081 the admin API and
+UI: keep it private. Treat signing, forfeit, sweep and fee code as code that moves money. When your
+Ark knowledge disagrees with the repo, trust the code but if you think the code is buggy and
+conflicts with repo intentions then ask a human. For terms like VTXO, batch, intent, forfeit or
+boarding, see the [Arkade glossary](https://docs.arkadeos.com/learn/glossary).
 
 ## Repository layout
 

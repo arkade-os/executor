@@ -35,6 +35,9 @@ type input struct {
 	arguments      []argument              // flattened covenant inputs, ABI order
 	witness        map[string]byteTemplate // non-signature witness items
 	sequence       *lockSpec               // stated nSequence, nil to derive it from the leaf
+	// arkd accepts a leaf naming its key tweaked by a covenant only when the emulator packet runs
+	// that covenant or the input reveals its hash
+	unspentCovenants []string
 }
 
 type argument struct {
@@ -207,6 +210,7 @@ func (c *compiler) spend(in *input, s *schema.Spend) error {
 	}
 	in.function, in.leaf = f.Name, l.Name
 	in.selected, in.selectedLeaf = f, l
+	in.unspentCovenants = unspentCovenants(in.contract.def, f.Name)
 	var want []artifact.Field
 	if f.Arkade != nil {
 		var err error
@@ -328,9 +332,8 @@ func contractErr(err error) error {
 
 func isCLTV(tok string) bool { return tok == "OP_CHECKLOCKTIMEVERIFY" || tok == "OP_NOP2" }
 
-// checkClosure returns an offchain spend leaf's absolute locktime, nil without one. The emulator
-// accepts only ark-lib closures on a leaf naming its key, and arkd builds a locktime only from a
-// CLTV multisig.
+// The emulator accepts only ark-lib closures on a leaf naming its key, and arkd builds a locktime
+// only from a CLTV multisig.
 func checkClosure(
 	in input,
 	ct *contract.Contract,
@@ -385,4 +388,23 @@ func checkSourceScript(in input, s *model.Source, ct *contract.Contract) error {
 		)
 	}
 	return nil
+}
+
+func unspentCovenants(def *artifact.Definition, spent string) []string {
+	var names []string
+	for _, f := range def.Functions {
+		for _, l := range f.Leaves {
+			for _, tok := range l.Asm {
+				if !asm.Tweaked(tok, asm.OperatorKey) {
+					continue
+				}
+				fn := tok[len("<"+asm.OperatorKey+":") : len(tok)-1]
+				if fn != spent && !slices.Contains(names, fn) {
+					names = append(names, fn)
+				}
+			}
+		}
+	}
+	slices.Sort(names)
+	return names
 }

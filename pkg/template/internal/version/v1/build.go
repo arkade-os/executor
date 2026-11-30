@@ -3,7 +3,6 @@ package v1
 import (
 	"bytes"
 	"fmt"
-	"maps"
 	"slices"
 
 	"github.com/arkade-os/executor/pkg/template/internal/model"
@@ -12,7 +11,6 @@ import (
 	"github.com/arkade-os/emulator/pkg/arkade"
 	"github.com/arkade-os/executor/pkg/template/artifact"
 	"github.com/arkade-os/executor/pkg/template/internal/asm"
-	"github.com/arkade-os/executor/pkg/template/internal/contract"
 	"github.com/arkade-os/executor/pkg/template/internal/failure"
 	"github.com/btcsuite/btcd/psbt/v2"
 	"github.com/btcsuite/btcd/wire/v2"
@@ -257,33 +255,17 @@ func (i *Instance) packet(
 				return nil, err
 			}
 		}
-		in := i.tmpl.inputs[slot]
-		if hashes := unspentCovenants(in.contract.def, c, in.function); len(hashes) > 0 {
+		var hashes [][]byte
+		for _, fn := range i.tmpl.inputs[slot].unspentCovenants {
+			hashes = append(hashes, arkade.ArkadeScriptHash(c.Covenants[fn]))
+		}
+		if len(hashes) > 0 {
 			if err := txutils.SetArkPsbtField(
 				ptx, slot, txutils.ArkadeTweakField, hashes,
 			); err != nil {
-				return nil, fmt.Errorf("%w: %v", failure.ErrUnsupported, err)
+				return nil, err
 			}
 		}
 	}
 	return ptx, nil
-}
-
-// unspentCovenants hashes the covenants of c but spent whose tweaked operator key a leaf of def
-// names: arkd accepts such a leaf only when the emulator packet runs its covenant or the input
-// reveals the covenant's hash.
-func unspentCovenants(def *artifact.Definition, c *contract.Contract, spent string) [][]byte {
-	var hashes [][]byte
-	for _, fn := range slices.Sorted(maps.Keys(c.Covenants)) {
-		tweaked := "<" + asm.OperatorKey + ":" + fn + ">"
-		named := slices.ContainsFunc(def.Functions, func(f artifact.Function) bool {
-			return slices.ContainsFunc(f.Leaves, func(l artifact.Leaf) bool {
-				return slices.Contains(l.Asm, tweaked)
-			})
-		})
-		if fn != spent && named {
-			hashes = append(hashes, arkade.ArkadeScriptHash(c.Covenants[fn]))
-		}
-	}
-	return hashes
 }

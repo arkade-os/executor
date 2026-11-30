@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"strings"
 	"time"
 
@@ -249,8 +250,8 @@ func dial(url string) (*grpc.ClientConn, error) {
 		creds, port = credentials.NewTLS(nil), "443"
 	}
 	target := strings.TrimPrefix(strings.TrimPrefix(url, "https://"), "http://")
-	if !strings.Contains(target, ":") {
-		target += ":" + port
+	if _, _, err := net.SplitHostPort(target); err != nil {
+		target = net.JoinHostPort(strings.Trim(target, "[]"), port)
 	}
 	return grpc.NewClient(target, grpc.WithTransportCredentials(creds))
 }

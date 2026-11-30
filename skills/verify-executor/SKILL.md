@@ -49,6 +49,15 @@ make regtest-up
 ```
 
 This starts Nigiri and the Compose dependencies, then initializes, unlocks and funds arkd.
+`scripts/regtest-init.sh` can also restart emulator; it is not a read-only readiness probe.
+Record which resources existed before launch and which this run created. If startup fails,
+collect logs and clean up owned resources before retrying. Do not silently repair unrelated
+code or replace another checkout's containers.
+
+For daemon-only checks, `make pg` starts Postgres if the external `nigiri` network already exists.
+If that network is absent, use `make regtest-up` above first. The helper requires the local
+`executor-pg` container exposing Postgres on localhost:5432; it deliberately ignores any ambient
+`EXECUTOR_DATABASE_URL` for its test subprocess.
 
 The e2e daemon runs without `EXECUTOR_EMULATOR_URL`: arkd's signer emulates every covenant, so the
 scenarios use the templates in `templates/` and fixtures whose `<EMULATOR_KEY:fn>` leaves the tests
