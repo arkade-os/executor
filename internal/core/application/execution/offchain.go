@@ -218,12 +218,7 @@ func chargesTemplate(err error) bool {
 		errors.Is(err, template.ErrUnaffordable) || refusesCoins(err) {
 		return false
 	}
-	return errors.Is(err, template.ErrIneligible) || errors.Is(err, execution.ErrBadTx) ||
-		errors.Is(err, errRefused)
-}
-
-func sparesTemplate(d *delegation.Delegation, failure error) bool {
-	return d.StreamID != 0 && errors.Is(failure, template.ErrIneligible)
+	return errors.Is(err, execution.ErrBadTx) || errors.Is(err, errRefused)
 }
 
 // The emulator relays the status details of the refusals arkd gives it.

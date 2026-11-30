@@ -57,7 +57,7 @@ func (c *compiler) packets() error {
 		}
 		return nil
 	}
-	ps := &packetSpec{index: -1, drop: s.Unmatched == "drop"}
+	ps := &packetSpec{index: -1, drop: s.Unmatched != "reject"}
 	if s.OutputIndex != nil {
 		if *s.OutputIndex > math.MaxUint16 {
 			return bad("output_index out of range")
@@ -205,7 +205,7 @@ func (i *Instance) extension(
 				failure.ErrInvalidTemplate,
 			)
 		}
-		return nil, unmatched(sources, nil, false)
+		return nil, unmatched(sources, nil, true)
 	}
 
 	emitted := map[uint8]extension.Packet{}

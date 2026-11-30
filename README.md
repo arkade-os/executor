@@ -87,7 +87,8 @@ On both ports, a REST request other than `GET` or `DELETE` carries
   removed this way.
 - **Failing templates.** A template refused `TEMPLATE_MAX_FAILURES` times in a row is disabled; a
   success resets the count. Coins arkd refuses for their state do not count, nor do coins that
-  fees or dust leave unspendable, nor coins of a spawned delegation that the template refuses.
+  fees or dust leave unspendable, nor coins the template finds ineligible (one wallet's coins
+  cannot disable a template for the others).
 - **Lost batch events.** The daemon resubscribes to arkd with a backoff of up to thirty seconds.
 - **Electrum limits.** A reply above 64 MiB, or more than 32 MiB of notifications waiting, drops
   the connection: the daemon reconnects and lists its scripts again.
