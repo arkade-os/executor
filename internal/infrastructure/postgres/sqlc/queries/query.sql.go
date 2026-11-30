@@ -140,6 +140,10 @@ WHERE id IN (
     SELECT d.id FROM delegations d
     WHERE d.status = 'active' AND d.stream_id IS NULL AND d.created_at <= $1::timestamptz
       AND NOT EXISTS (SELECT 1 FROM coins c WHERE c.delegation_id = d.id)
+      AND NOT EXISTS (
+          SELECT 1 FROM claims JOIN coins c ON c.script = claims.script AND c.onchain = claims.onchain
+          WHERE claims.delegation_id = d.id AND c.status = 'present'
+      )
       AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.delegation_id = d.id)
     ORDER BY d.id
     LIMIT $2::int
@@ -233,6 +237,10 @@ WHERE status = 'active' AND id IN (
     SELECT d.id FROM delegations d
     WHERE d.status = 'active' AND d.stream_id IS NULL AND d.created_at <= $1::timestamptz
       AND NOT EXISTS (SELECT 1 FROM coins c WHERE c.delegation_id = d.id)
+      AND NOT EXISTS (
+          SELECT 1 FROM claims JOIN coins c ON c.script = claims.script AND c.onchain = claims.onchain
+          WHERE claims.delegation_id = d.id AND c.status = 'present'
+      )
     ORDER BY d.id
     LIMIT $2::int
     FOR UPDATE SKIP LOCKED
@@ -287,6 +295,10 @@ WHERE status = 'active' AND id IN (
       AND NOT EXISTS (
           SELECT 1 FROM coins c WHERE c.delegation_id = d.id
             AND (c.status = 'present' OR c.updated_at > $1::timestamptz)
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM claims JOIN coins c ON c.script = claims.script AND c.onchain = claims.onchain
+          WHERE claims.delegation_id = d.id AND c.status = 'present'
       )
     LIMIT $2::int
     FOR UPDATE SKIP LOCKED
@@ -1025,8 +1037,8 @@ WITH params AS (
     CROSS JOIN params
     WHERE coins.status = 'present' AND NOT coins.held AND coins.ready_at <= params.now
       AND delegations.status = 'active'
-      AND CASE WHEN claims.locktime >= 500000000 THEN claims.locktime <= params.median_time ELSE claims.locktime <= params.tip END
-      AND CASE WHEN claims.tx_locktime >= 500000000 THEN claims.tx_locktime <= params.median_time ELSE claims.tx_locktime <= params.tip END
+      AND CASE WHEN claims.locktime >= 500000000 THEN claims.locktime < params.median_time ELSE claims.locktime <= params.tip END
+      AND CASE WHEN claims.tx_locktime >= 500000000 THEN claims.tx_locktime < params.median_time ELSE claims.tx_locktime <= params.tip END
       AND (
         (claims.sequence & 2147483648::bigint) <> 0
         OR ((claims.sequence & 4194304) = 0 AND coins.height > 0 AND (params.tip + 1 - coins.height) >= (claims.sequence & 65535))
@@ -1301,66 +1313,6 @@ func (q *Queries) LockDelegation(ctx context.Context, id int64) (int64, error) {
 	return id, err
 }
 
-const moveCoins = `-- name: MoveCoins :many
-UPDATE coins SET delegation_id = $1, input = $2, updated_at = now()
-WHERE script = $3 AND onchain = $4 AND status = 'present' AND (delegation_id, input) <> ($1, $2)
-RETURNING outpoint, delegation_id, input, script, amount, expiry, created_at, due, status, spent_by, onchain, height, confirmations, held, retry_at, ready_at, updated_at, confirmed_mtp
-`
-
-type MoveCoinsParams struct {
-	DelegationID int64
-	Input        int32
-	Script       string
-	Onchain      bool
-}
-
-func (q *Queries) MoveCoins(ctx context.Context, arg MoveCoinsParams) ([]Coin, error) {
-	rows, err := q.db.QueryContext(ctx, moveCoins,
-		arg.DelegationID,
-		arg.Input,
-		arg.Script,
-		arg.Onchain,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Coin
-	for rows.Next() {
-		var i Coin
-		if err := rows.Scan(
-			&i.Outpoint,
-			&i.DelegationID,
-			&i.Input,
-			&i.Script,
-			&i.Amount,
-			&i.Expiry,
-			&i.CreatedAt,
-			&i.Due,
-			&i.Status,
-			&i.SpentBy,
-			&i.Onchain,
-			&i.Height,
-			&i.Confirmations,
-			&i.Held,
-			&i.RetryAt,
-			&i.ReadyAt,
-			&i.UpdatedAt,
-			&i.ConfirmedMtp,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const nextBackoffAt = `-- name: NextBackoffAt :one
 SELECT retry_at FROM tuple_backoff WHERE retry_at > $1::timestamptz ORDER BY retry_at LIMIT 1
 `
@@ -1382,8 +1334,8 @@ JOIN claims ON claims.delegation_id = coins.delegation_id AND claims.input = coi
 JOIN delegations ON delegations.id = coins.delegation_id
 CROSS JOIN params
 WHERE coins.status = 'present' AND NOT coins.held AND coins.ready_at > params.now AND delegations.status = 'active'
-  AND CASE WHEN claims.locktime >= 500000000 THEN claims.locktime <= params.median_time ELSE claims.locktime <= params.tip END
-  AND CASE WHEN claims.tx_locktime >= 500000000 THEN claims.tx_locktime <= params.median_time ELSE claims.tx_locktime <= params.tip END
+  AND CASE WHEN claims.locktime >= 500000000 THEN claims.locktime < params.median_time ELSE claims.locktime <= params.tip END
+  AND CASE WHEN claims.tx_locktime >= 500000000 THEN claims.tx_locktime < params.median_time ELSE claims.tx_locktime <= params.tip END
   AND (
     (claims.sequence & 2147483648::bigint) <> 0
     OR ((claims.sequence & 4194304) = 0 AND coins.height > 0 AND (params.tip + 1 - coins.height) >= (claims.sequence & 65535))

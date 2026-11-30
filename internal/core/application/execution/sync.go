@@ -9,7 +9,10 @@ import (
 
 // syncVtxos is the coins the vtxos reported at w's script add or spend; when complete, the report
 // lists every vtxo there and a coin missing from it is spent. A new coin's due time is left zero.
-func syncVtxos(w delegation.Watched, vtxos []ports.Output, complete bool) []delegation.Coin {
+func syncVtxos(
+	w delegation.Watched, vtxos []ports.Output, complete bool,
+	owner func(delegation.Coin) delegation.Claim,
+) []delegation.Coin {
 	if w.Onchain {
 		return nil
 	}
@@ -27,12 +30,12 @@ func syncVtxos(w delegation.Watched, vtxos []ports.Output, complete bool) []dele
 			delete(known, v.Outpoint)
 			changes = append(changes, spend(c, v.SpentBy))
 		case !ok && !v.Spent:
-			owner := w.Owner()
 			c = delegation.Coin{
-				Outpoint: v.Outpoint, DelegationID: owner.DelegationID, Input: owner.Input,
-				Script: v.Script, Amount: v.Amount, ExpiresAt: v.ExpiresAt, CreatedAt: v.CreatedAt,
-				Status: delegation.Present,
+				Outpoint: v.Outpoint, Script: v.Script, Amount: v.Amount, ExpiresAt: v.ExpiresAt,
+				CreatedAt: v.CreatedAt, Status: delegation.Present,
 			}
+			o := owner(c)
+			c.DelegationID, c.Input = o.DelegationID, o.Input
 			known[c.Outpoint] = c
 			changes = append(changes, c)
 		}
@@ -51,6 +54,7 @@ func syncVtxos(w delegation.Watched, vtxos []ports.Output, complete bool) []dele
 // complete. A due time to ask again is left zero.
 func syncUtxos(
 	w delegation.Watched, utxos []ports.Output, tip delegation.Tip, now time.Time,
+	owner func(delegation.Coin) delegation.Claim,
 ) []delegation.Coin {
 	if !w.Onchain {
 		return nil
@@ -69,13 +73,13 @@ func syncUtxos(
 			}
 			continue
 		}
-		owner := w.Owner()
 		c := delegation.Coin{
-			Outpoint: u.Outpoint, DelegationID: owner.DelegationID, Input: owner.Input,
-			Script: u.Script, Amount: u.Amount, Status: delegation.Present, Onchain: true,
-			Height: u.Height, Confirmations: tip.Confirmations(u.Height),
+			Outpoint: u.Outpoint, Script: u.Script, Amount: u.Amount, Status: delegation.Present,
+			Onchain: true, Height: u.Height, Confirmations: tip.Confirmations(u.Height),
 		}
 		c.CreatedAt = blockTime(c, tip)
+		o := owner(c)
+		c.DelegationID, c.Input = o.DelegationID, o.Input
 		changes = append(changes, c)
 	}
 	for _, c := range w.Coins {

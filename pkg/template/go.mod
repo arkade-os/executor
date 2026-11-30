@@ -42,3 +42,5 @@ require (
 	google.golang.org/grpc v1.83.2 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
 )
+
+replace github.com/arkade-os/arkd/pkg/ark-lib => github.com/ArkLabsHQ/arkd/pkg/ark-lib v0.8.1-0.20261126173337-3509f1c89707

@@ -12,31 +12,44 @@ import (
 func TestSyncEventAddsThenSpends(t *testing.T) {
 	w := watched("aa", delegation.Claim{DelegationID: 1})
 	v := vtxo("tx1:0", "aa", 1000)
-	changes := syncVtxos(w, []ports.Output{v, vtxo("x:0", "bb", 1)}, false)
+	changes := syncVtxos(w, []ports.Output{v, vtxo("x:0", "bb", 1)}, false, first(w))
 	require.Equal(t, []delegation.Coin{{
 		Outpoint: "tx1:0", DelegationID: 1, Script: "aa", Amount: 1000,
 		ExpiresAt: v.ExpiresAt, CreatedAt: v.CreatedAt, Status: delegation.Present,
 	}}, changes, "another script's vtxo is not ours; its due time is left to ask")
 	w.Coins = []delegation.Coin{changes[0]}
-	require.Empty(t, syncVtxos(w, []ports.Output{v}, false), "a known coin")
-	require.Empty(t, syncVtxos(w, nil, false), "an event lists only what it touched")
+	require.Empty(t, syncVtxos(w, []ports.Output{v}, false, first(w)), "a known coin")
+	require.Empty(t, syncVtxos(w, nil, false, first(w)), "an event lists only what it touched")
 
 	spent := v
 	spent.Spent, spent.SpentBy = true, "tx2"
 	unknown := vtxo("nope:0", "aa", 1)
 	unknown.Spent = true
-	changes = syncVtxos(w, []ports.Output{spent, unknown}, false)
+	changes = syncVtxos(w, []ports.Output{spent, unknown}, false, first(w))
 	require.Len(t, changes, 1, "an unknown coin is not spent")
 	require.Equal(t, delegation.Spent, changes[0].Status)
 	require.Equal(t, "tx2", changes[0].SpentBy)
 }
 
-func TestSyncGivesNewCoinsToTheOwner(t *testing.T) {
+func TestSyncGivesNewCoinsToTheirOwner(t *testing.T) {
 	w := watched(
-		"aa", delegation.Claim{DelegationID: 1},
-		delegation.Claim{DelegationID: 2, Input: 1, Spawned: true},
+		"aa", delegation.Claim{DelegationID: 1}, delegation.Claim{DelegationID: 2, Input: 1},
 	)
-	changes := syncVtxos(w, []ports.Output{vtxo("a:0", "aa", 1)}, false)
+	var asked []delegation.Coin
+	owner := func(c delegation.Coin) delegation.Claim {
+		asked = append(asked, c)
+		return w.Claims[1]
+	}
+	changes := syncVtxos(w, []ports.Output{vtxo("a:0", "aa", 7)}, false, owner)
+	require.Equal(t, int64(2), changes[0].DelegationID)
+	require.Equal(t, 1, changes[0].Input)
+	require.Len(t, asked, 1)
+	require.Equal(t, uint64(7), asked[0].Amount, "the owner is chosen for the coin")
+
+	w.Onchain = true
+	changes = syncUtxos(
+		w, []ports.Output{{Outpoint: "b:0", Script: "aa"}}, delegation.Tip{}, now, owner,
+	)
 	require.Equal(t, int64(2), changes[0].DelegationID)
 	require.Equal(t, 1, changes[0].Input)
 }
@@ -50,7 +63,7 @@ func TestSyncCompleteSpendsWhatIsMissing(t *testing.T) {
 	changes := syncVtxos(
 		w,
 		[]ports.Output{vtxo("old:0", "aa", 1), gone, vtxo("new:0", "aa", 5), vtxo("x:0", "bb", 1)},
-		true,
+		true, first(w),
 	)
 	require.Len(t, changes, 2)
 	require.Equal(t, delegation.Spent, changes[0].Status)
@@ -59,7 +72,7 @@ func TestSyncCompleteSpendsWhatIsMissing(t *testing.T) {
 	require.Equal(t, delegation.Present, changes[1].Status)
 	require.Equal(t, "new:0", changes[1].Outpoint)
 
-	changes = syncVtxos(w, nil, true)
+	changes = syncVtxos(w, nil, true, first(w))
 	require.Len(t, changes, 2, "a coin arkd no longer reports is spent")
 	for _, c := range changes {
 		require.Equal(t, delegation.Spent, c.Status)
@@ -79,6 +92,7 @@ func TestSyncUtxosAddsUpdatesAndSpends(t *testing.T) {
 		},
 		tip,
 		now,
+		first(w),
 	)
 	require.Len(t, changes, 2)
 	require.Equal(t, delegation.Coin{
@@ -94,6 +108,7 @@ func TestSyncUtxosAddsUpdatesAndSpends(t *testing.T) {
 	tip = delegation.Tip{Height: 101, Time: now.Add(10 * time.Minute)}
 	changes = syncUtxos(
 		w, []ports.Output{{Outpoint: "tx1:0", Script: "aa", Amount: 5000, Height: 101}}, tip, now,
+		first(w),
 	)
 	require.Len(t, changes, 2)
 	require.Equal(t, delegation.Present, changes[0].Status)
@@ -109,7 +124,7 @@ func TestSyncUtxosAddsUpdatesAndSpends(t *testing.T) {
 		t,
 		syncUtxos(
 			w, []ports.Output{{Outpoint: "tx1:0", Script: "aa", Amount: 5000, Height: 101}}, tip,
-			now,
+			now, first(w),
 		),
 		"nothing changed",
 	)
@@ -164,6 +179,10 @@ func watched(script string, claim delegation.Claim, rest ...any) delegation.Watc
 		}
 	}
 	return w
+}
+
+func first(w delegation.Watched) func(delegation.Coin) delegation.Claim {
+	return func(delegation.Coin) delegation.Claim { return w.Claims[0] }
 }
 
 func vtxo(outpoint, script string, amount uint64) ports.Output {

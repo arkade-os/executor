@@ -2,7 +2,7 @@
 
 executord renews Arkade VTXOs and boards bitcoin while their owner is offline. A wallet registers
 a delegation on the addresses of its template inputs; every spend is co-signed only if it satisfies
-the template's covenant, by arkd's signer for a leaf naming `<SIGNER_KEY:fn>` or by a standalone
+the template's covenant, by arkd's signer for a leaf naming `<OPERATOR_KEY:fn>` or by a standalone
 [emulator](https://github.com/arkade-os/emulator) for a leaf naming `<EMULATOR_KEY:fn>`. Both run
 in one daemon behind `ports.Emulator`, a router choosing by the leaf a transaction spends: keep
 the application free of branches on which one signs. The default templates (`renew`, `board` for
@@ -35,7 +35,8 @@ internal/infrastructure/     implementations of ports, one folder per dependency
 internal/interface/grpc/     gRPC handlers, also served as REST, plus the admin web UI in web/
 pkg/template/                the template engine (artifacts, covenants, ECIES sealing), own go.mod
 templates/                   the default templates, embedded and registered at startup: arkd's,
-                             and a standalone emulator's in emulator/
+                             and a standalone emulator's in emulator/; htlc/ holds VHTLC templates
+                             registered by hand
 test/                        daemon, e2e and scale suites against the regtest stack
 scripts/                     regtest-init.sh
 ```

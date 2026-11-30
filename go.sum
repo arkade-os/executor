@@ -4,6 +4,8 @@ dario.cat/mergo v1.0.1 h1:Ra4+bf83h2ztPIQYNP99R6m+Y7KfnARDfID+a+vLl4s=
 dario.cat/mergo v1.0.1/go.mod h1:uNxQE+84aUszobStD9th8a29P2fMDhsBdgRYvZOxGmk=
 github.com/AdaLogics/go-fuzz-headers v0.0.0-20240806141605-e8a1dd7889d6 h1:He8afgbRMd7mFxO99hRNu+6tazq8nFF9lIwo9JFroBk=
 github.com/AdaLogics/go-fuzz-headers v0.0.0-20240806141605-e8a1dd7889d6/go.mod h1:8o94RPi1/7XTJvwPpRSzSUedZrtlirdB3r9Z20bi2f8=
+github.com/ArkLabsHQ/arkd/pkg/ark-lib v0.8.1-0.20261126173337-3509f1c89707 h1:tJrUtRC21X5wHStVnDT+RUGlGvqBbZRacNboF1SfROM=
+github.com/ArkLabsHQ/arkd/pkg/ark-lib v0.8.1-0.20261126173337-3509f1c89707/go.mod h1:xSm7HZ5ASTDuDFpkpZEDnWGeUrwDHvqS2ZNsYlZ8SuU=
 github.com/Azure/go-ansiterm v0.0.0-20230124172434-306776ec8161 h1:L/gRVlceqvL25UVaW/CKtUDjefjrs0SPonmDGUVOYP0=
 github.com/Azure/go-ansiterm v0.0.0-20230124172434-306776ec8161/go.mod h1:xomTg63KZ2rFqZQzSB4Vz2SUXa1BpHTVz9L5PTmPC4E=
 github.com/Microsoft/go-winio v0.6.2 h1:F2VQgta7ecxGYO8k3ZZz3RS8fVIXVxONVUPlNERoyfY=
@@ -18,8 +20,6 @@ github.com/antlr4-go/antlr/v4 v4.13.1 h1:SqQKkuVZ+zWkMMNkjy5FZe5mr5WURWnlpmOuzYW
 github.com/antlr4-go/antlr/v4 v4.13.1/go.mod h1:GKmUxMtwp6ZgGwZSva4eWPC5mS6vUAmOABFgjdkM7Nw=
 github.com/arkade-os/arkd/api-spec v0.0.0-20261105114752-97386cb3d95c h1:UxgEPatpi+siJxP2LK3B/MFc95ybo/FzQYsM65VZ+aI=
 github.com/arkade-os/arkd/api-spec v0.0.0-20261105114752-97386cb3d95c/go.mod h1:Gb3zQbbpHl5A0Fvn7eg3k2OzRJYp8oXgwAP330H/Lls=
-github.com/arkade-os/arkd/pkg/ark-lib v0.8.1-0.20261105114752-97386cb3d95c h1:a4WZq6QHYZNdX4RQ0XbPNXz4Z31XCFyy9tLzB5yNVBg=
-github.com/arkade-os/arkd/pkg/ark-lib v0.8.1-0.20261105114752-97386cb3d95c/go.mod h1:n6ZFdfF0VqFrBCWuc9/3czFRNRSc+7HA6Ar0OcWuATo=
 github.com/arkade-os/arkd/pkg/client-lib v0.0.0-20260901090427-f863e4847193 h1:RPGbTOT64gO0V06ECZW8pEfiu+I/Zj/9oEtSUqTrQRs=
 github.com/arkade-os/arkd/pkg/client-lib v0.0.0-20260901090427-f863e4847193/go.mod h1:btAXQo6b/gcrKoRL3XK395m8WCo82ZlGVN4zaEkc2Gs=
 github.com/arkade-os/arkd/pkg/client-wallet v0.0.0-20260901090427-f863e4847193 h1:0zxl9wD7xjKD7wnTI5MXm5qXiSNrUEMtoPJMoF7MvCw=

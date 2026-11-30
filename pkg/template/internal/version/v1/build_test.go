@@ -216,6 +216,44 @@ func TestBuildWitnessAndArguments(t *testing.T) {
 	)
 }
 
+func TestBuildArrayArgument(t *testing.T) {
+	doc := edited(t, hashLockWithCovenant(t), func(m map[string]any) {
+		vars := m["variables"].(map[string]any)
+		vars["s0"], vars["s1"] = "bytes32", "bytes32"
+		in := m["inputs"].([]any)[0].(map[string]any)
+		fns := in["contract"].(map[string]any)["definition"].(map[string]any)["functions"].([]any)
+		ark := fns[0].(map[string]any)["arkade"].(map[string]any)
+		ark["inputs"] = []any{
+			map[string]any{"name": "a", "type": "int"},
+			map[string]any{"name": "sigs", "type": "bytes32[2]"},
+		}
+		ark["asm"] = []any{"OP_2DROP", "OP_DROP", "OP_1"}
+		in["spend"].(map[string]any)["arguments"] = []any{7.0, "<s0>", "<s1>"}
+	})
+	tmpl := parseDoc(t, doc)
+
+	preimage, s0, s1 := bytes.Repeat([]byte{7}, 32), bytes.Repeat([]byte{8}, 32), bytes.Repeat(
+		[]byte{9}, 32,
+	)
+	inst, err := tmpl.Instantiate(model.Context{
+		Keys:      testKeys(t),
+		Variables: map[string][]byte{"preimage": {1}, "s0": s0, "s1": s1},
+		Decrypt:   func([]byte) ([]byte, error) { return preimage, nil },
+	})
+	require.NoError(t, err)
+	src := sourceWith(t, 100_000)
+	lockTo(src, inst.PkScript(0))
+	act, err := inst.Build([]*model.Source{src}, model.Fee{Dust: 330})
+	require.NoError(t, err)
+
+	emu, err := arkade.FindEmulatorPacket(act.Tx.UnsignedTx)
+	require.NoError(t, err)
+	require.Equal(
+		t, wire.TxWitness{s1, s0, asm.ScriptNum(7)}, emu[0].Witness,
+		"the array flattens by index and the first element sits nearest the top",
+	)
+}
+
 func TestBuildConditionWitnessOrder(t *testing.T) {
 	inst, err := parseDoc(t, twoItemCondition(t)).Instantiate(model.Context{Keys: testKeys(t)})
 	require.NoError(t, err)
@@ -561,7 +599,7 @@ func twoItemCondition(t *testing.T) []byte {
                     "OP_3",
                     "OP_EQUAL",
                     "OP_VERIFY",
-                    "<SERVER_KEY>",
+                    "<OPERATOR_KEY>",
                     "OP_CHECKSIGVERIFY",
                     "<EMULATOR_KEY:claim>",
                     "OP_CHECKSIG"
@@ -569,7 +607,7 @@ func twoItemCondition(t *testing.T) []byte {
                   "witness": [
                     {"name": "a", "type": "int", "encoding": "raw"},
                     {"name": "b", "type": "int", "encoding": "raw"},
-                    {"name": "serverSig", "type": "signature", "encoding": "schnorr-64", "injected": true},
+                    {"name": "operatorSig", "type": "signature", "encoding": "schnorr-64", "injected": true},
                     {"name": "emulatorSig", "type": "signature", "encoding": "schnorr-64", "injected": true}
                   ]
                 }
@@ -627,14 +665,14 @@ func hashLockWithCovenant(t *testing.T) []byte {
                     "<h>",
                     "OP_EQUAL",
                     "OP_VERIFY",
-                    "<SERVER_KEY>",
+                    "<OPERATOR_KEY>",
                     "OP_CHECKSIGVERIFY",
                     "<EMULATOR_KEY:claim>",
                     "OP_CHECKSIG"
                   ],
                   "witness": [
                     {"name": "preimage", "type": "bytes32", "encoding": "raw"},
-                    {"name": "serverSig", "type": "signature", "encoding": "schnorr-64", "injected": true},
+                    {"name": "operatorSig", "type": "signature", "encoding": "schnorr-64", "injected": true},
                     {"name": "emulatorSig", "type": "signature", "encoding": "schnorr-64", "injected": true}
                   ]
                 }
@@ -700,4 +738,30 @@ func TestBuildSplicedProgram(t *testing.T) {
 	require.ErrorIs(t, err, failure.ErrIneligible, "a spliced program obeys the expression rules")
 	_, err = build([]byte{0x4c}, 12_000)
 	require.ErrorIs(t, err, failure.ErrIneligible, "a program that does not parse")
+}
+
+func TestUnspentCovenants(t *testing.T) {
+	fixtures := []struct {
+		name     string
+		template *Template
+		spent    string
+		revealed int
+	}{
+		{name: "the spent covenant", template: arkdRenewal(t), spent: "renew"},
+		{name: "a covenant the spend does not run", template: arkdRenewal(t), revealed: 1},
+		{
+			name:     "a covenant tweaking the standalone emulator's key",
+			template: parseFixture(t, "renew.json"),
+		},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			inst, err := f.template.Instantiate(
+				model.Context{Keys: testKeys(t), Variables: defaultParams(t).vars(t)},
+			)
+			require.NoError(t, err)
+			def := inst.tmpl.inputs[0].contract.def
+			require.Len(t, unspentCovenants(def, inst.contracts[0], f.spent), f.revealed)
+		})
+	}
 }

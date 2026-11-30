@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
+	"maps"
 	"os"
 	"strings"
 	"testing"
@@ -14,8 +15,12 @@ import (
 	"github.com/arkade-os/arkd/pkg/ark-lib/asset"
 	"github.com/arkade-os/arkd/pkg/ark-lib/extension"
 	"github.com/arkade-os/arkd/pkg/ark-lib/script"
+	"github.com/arkade-os/arkd/pkg/ark-lib/txutils"
+	"github.com/arkade-os/emulator/pkg/arkade"
 	"github.com/arkade-os/executor/internal/core/domain/delegation"
 	"github.com/arkade-os/executor/pkg/template"
+	"github.com/arkade-os/executor/pkg/template/artifact"
+	"github.com/btcsuite/btcd/address/v2"
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcec/v2/schnorr"
 	"github.com/btcsuite/btcd/psbt/v2"
@@ -41,6 +46,41 @@ func TestBuildOffchainClaimPaysTheReceiverThroughACheckpoint(t *testing.T) {
 	require.Equal(t, int64(10_000), ark.UnsignedTx.TxOut[0].Value)
 	require.Equal(t, c.coin.Outpoint, checkpoint.UnsignedTx.TxIn[0].PreviousOutPoint.String())
 	require.Equal(t, checkpoint.UnsignedTx.TxHash(), ark.UnsignedTx.TxIn[0].PreviousOutPoint.Hash)
+}
+
+func TestBuildOffchainRevealsTheCovenantsItDoesNotRun(t *testing.T) {
+	for _, name := range []string{"claim.json", "refund.json"} {
+		t.Run(name, func(t *testing.T) {
+			doc, artifacts := htlcTemplate(t, name)
+			c := newVHTLC(t, doc, artifacts)
+			txs, err := BuildOffchain(
+				c.inst, c.inputs, []delegation.Coin{c.coin}, c.txs, template.Fee{Dust: 330},
+				c.unroll,
+			)
+			require.NoError(t, err)
+			ark := decode(t, txs[0])
+			packet, err := arkade.FindEmulatorPacket(ark.UnsignedTx)
+			require.NoError(t, err)
+			spent := arkade.ArkadeScriptHash(packet[0].Script)
+			revealed, err := txutils.GetArkPsbtFields(ark, 0, txutils.ArkadeTweakField)
+			require.NoError(t, err)
+			require.Len(t, revealed, 1)
+			require.Len(t, revealed[0], 1, "the other covenant")
+			require.NotEqual(t, spent, revealed[0][0])
+
+			vtxo, err := script.ParseVtxoScript(c.inputs[0].Tapscripts)
+			require.NoError(t, err)
+			exit := arklib.RelativeLocktime{Type: arklib.LocktimeTypeBlock, Value: 1}
+			server := c.operator.PubKey()
+			require.Error(
+				t, vtxo.Validate(server, exit, true, tweaked(server, spent)...),
+				"arkd refuses the tree without the revealed hash",
+			)
+			require.NoError(
+				t, vtxo.Validate(server, exit, true, tweaked(server, spent, revealed[0][0])...),
+			)
+		})
+	}
 }
 
 func TestBuildOffchainRefusesCoinNotMatchingItsFundingTx(t *testing.T) {
@@ -140,17 +180,33 @@ func TestCheckTxRefusesTxNotSpendingExactlyTheWatchedCoins(t *testing.T) {
 
 // claim is a VHTLC claim watch with a coin funded by a real transaction.
 type claim struct {
-	inst                       *template.Instance
-	inputs                     []delegation.Input
-	coin                       delegation.Coin
-	source                     *wire.MsgTx
-	txs                        map[string]*wire.MsgTx
-	unroll                     []byte
-	receiver                   string
-	server, emulator, cosigner *btcec.PrivateKey
+	inst                              *template.Instance
+	inputs                            []delegation.Input
+	coin                              delegation.Coin
+	source                            *wire.MsgTx
+	txs                               map[string]*wire.MsgTx
+	unroll                            []byte
+	receiver                          string
+	operator, emulator, batchCosigner *btcec.PrivateKey
 }
 
 func newClaim(t *testing.T) claim {
+	t.Helper()
+	return newVHTLC(t, fixture(t, "vhtlc_claim.json"), nil)
+}
+
+func htlcTemplate(t *testing.T, name string) ([]byte, map[string][]byte) {
+	t.Helper()
+	raw, err := os.ReadFile("../../../../templates/htlc/artifacts/vhtlc.json")
+	require.NoError(t, err)
+	a, err := artifact.Parse(raw)
+	require.NoError(t, err)
+	doc, err := os.ReadFile("../../../../templates/htlc/" + name)
+	require.NoError(t, err)
+	return doc, map[string][]byte{a.ID(): raw}
+}
+
+func newVHTLC(t *testing.T, doc []byte, artifacts map[string][]byte) claim {
 	t.Helper()
 	keys := make([]*btcec.PrivateKey, 5)
 	for i := range keys {
@@ -158,7 +214,8 @@ func newClaim(t *testing.T) claim {
 		scalar.SetInt(uint32(i + 1))
 		keys[i] = btcec.PrivKeyFromScalar(&scalar)
 	}
-	server, emulator, cosigner, sender, receiver := keys[0], keys[1], keys[2], keys[3], keys[4]
+	operator, emulator, batchCosigner := keys[0], keys[1], keys[2]
+	sender, receiver := keys[3], keys[4]
 	preimage := make([]byte, 32)
 	_, err := rand.Read(preimage)
 	require.NoError(t, err)
@@ -175,12 +232,20 @@ func newClaim(t *testing.T) claim {
 		"receiver_program":                         program,
 		"sender_program":                           schnorr.SerializePubKey(sender.PubKey()),
 		"preimage":                                 preimage,
+		"preimage_hash":                            address.Hash160(preimage),
+		"max_fee":                                  scriptNum(1000),
 	}
-	tmpl, err := template.Parse(fixture(t, "vhtlc_claim.json"), nil)
+	tmpl, err := template.Parse(doc, artifacts)
 	require.NoError(t, err)
+	declared := map[string]bool{}
+	for _, v := range tmpl.Variables() {
+		declared[v.Name] = true
+	}
+	maps.DeleteFunc(variables, func(name string, _ []byte) bool { return !declared[name] })
 	inst, err := tmpl.Instantiate(template.Context{
 		Keys: template.Keys{
-			Server: server.PubKey(), Emulator: emulator.PubKey(), Cosigner: cosigner.PubKey(),
+			Operator: operator.PubKey(), Emulator: emulator.PubKey(),
+			BatchCosigner: batchCosigner.PubKey(),
 		},
 		Variables: variables,
 		Decrypt:   func(ciphertext []byte) ([]byte, error) { return ciphertext, nil },
@@ -192,7 +257,7 @@ func newClaim(t *testing.T) claim {
 	source.AddTxOut(wire.NewTxOut(10_000, inst.PkScript(0)))
 	pkScript := hex.EncodeToString(inst.PkScript(0))
 	unroll, err := (&script.CSVMultisigClosure{
-		MultisigClosure: script.MultisigClosure{PubKeys: []*btcec.PublicKey{server.PubKey()}},
+		MultisigClosure: script.MultisigClosure{PubKeys: []*btcec.PublicKey{operator.PubKey()}},
 		Locktime:        arklib.RelativeLocktime{Type: arklib.LocktimeTypeBlock, Value: 144},
 	}).Script()
 	require.NoError(t, err)
@@ -219,10 +284,18 @@ func newClaim(t *testing.T) claim {
 		receiver: hex.EncodeToString(
 			program,
 		),
-		server:   server,
-		emulator: emulator,
-		cosigner: cosigner,
+		operator:      operator,
+		emulator:      emulator,
+		batchCosigner: batchCosigner,
 	}
+}
+
+func tweaked(signer *btcec.PublicKey, hashes ...[]byte) []*btcec.PublicKey {
+	keys := make([]*btcec.PublicKey, len(hashes))
+	for i, h := range hashes {
+		keys[i] = arkade.ComputeArkadeScriptPublicKey(signer, h)
+	}
+	return keys
 }
 
 func decode(t *testing.T, tx delegation.Tx) *psbt.Packet {

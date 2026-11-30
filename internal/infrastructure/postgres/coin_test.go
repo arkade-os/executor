@@ -36,7 +36,7 @@ func TestCoinUpsertMovesTheCoinToItsNewOwner(t *testing.T) {
 	require.NoError(t, repo.db.Delegations().AddOrUpdate(t.Context(), &owner))
 	c := testCoin("a:0", id, time.Now().UTC().Truncate(time.Microsecond))
 	require.NoError(t, repo.Upsert(t.Context(), c))
-	c.DelegationID, c.Input = owner.ID, 1
+	c.DelegationID, c.Input, c.Due = owner.ID, 1, c.Due.Add(2*time.Hour)
 	require.NoError(t, repo.Upsert(t.Context(), c))
 
 	got, err := repo.ListByDelegation(t.Context(), owner.ID)
@@ -315,28 +315,6 @@ func TestResetHolds(t *testing.T) {
 	require.Equal(t, "a:1,a:2", held, "exactly the coins of the pending attempt")
 }
 
-func TestMoveCoinsToTheirNewOwner(t *testing.T) {
-	repo, id := testCoins(t)
-	ctx := t.Context()
-	other := testDelegation("b")
-	require.NoError(t, repo.db.Delegations().AddOrUpdate(ctx, &other))
-	now := time.Now().UTC().Truncate(time.Microsecond)
-	spent := testCoin("a:1", id, now)
-	spent.Status = delegation.Spent
-	require.NoError(t, repo.Upsert(ctx, testCoin("a:0", id, now), spent))
-
-	moved, err := repo.Move(ctx, "5120aa", delegation.Claim{DelegationID: other.ID})
-	require.NoError(t, err)
-	require.Equal(t, []string{"a:0"}, outpointsOf(moved), "a spent coin stays with its delegation")
-	require.Equal(t, other.ID, moved[0].DelegationID)
-	moved, err = repo.Move(ctx, "5120aa", delegation.Claim{DelegationID: other.ID})
-	require.NoError(t, err)
-	require.Empty(t, moved)
-	at := presentAt(t, repo, "5120aa")
-	require.Len(t, at, 1)
-	require.Equal(t, other.ID, at[0].DelegationID)
-}
-
 func TestStrandedScripts(t *testing.T) {
 	repo, id := testCoins(t)
 	ctx := t.Context()
@@ -570,6 +548,21 @@ func TestReadyWaitsForSequenceAndTxLocktime(t *testing.T) {
 	ready, err = repo.Ready(ctx, now, tip, 10)
 	require.NoError(t, err)
 	require.Equal(t, [][]string{{"h:0"}, {"t:0"}, {"l:0"}}, readyOutpoints(ready))
+
+	lock := now.Add(time.Hour)
+	mtpID := add("mtp", 0xffffffff, uint32(lock.Unix()))
+	require.NoError(t, repo.Upsert(ctx, coin("m:0", mtpID, 10, time.Time{})))
+	tip.MedianTime = lock
+	ready, err = repo.Ready(ctx, now, tip, 10)
+	require.NoError(t, err)
+	require.Equal(
+		t, [][]string{{"h:0"}, {"t:0"}, {"l:0"}}, readyOutpoints(ready),
+		"a time lock is final below the median time past, BIP113",
+	)
+	tip.MedianTime = lock.Add(time.Second)
+	ready, err = repo.Ready(ctx, now, tip, 10)
+	require.NoError(t, err)
+	require.Equal(t, [][]string{{"h:0"}, {"t:0"}, {"l:0"}, {"m:0"}}, readyOutpoints(ready))
 }
 
 func testCoins(t *testing.T) (*CoinRepository, int64) {

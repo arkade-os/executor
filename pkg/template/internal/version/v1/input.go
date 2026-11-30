@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
@@ -33,9 +32,14 @@ type input struct {
 	leadVariable   string // an int variable holding before_expiry_seconds
 	contract       construction
 	function, leaf string
-	arguments      []byteTemplate          // flattened covenant inputs, ABI order
+	arguments      []argument              // flattened covenant inputs, ABI order
 	witness        map[string]byteTemplate // non-signature witness items
 	sequence       *lockSpec               // stated nSequence, nil to derive it from the leaf
+}
+
+type argument struct {
+	field artifact.Field
+	value byteTemplate
 }
 
 // lockSpec is a literal or an int variable.
@@ -195,10 +199,9 @@ func (c *compiler) spend(in *input, s *schema.Spend) error {
 	if l == nil {
 		return bad("unknown leaf %q", s.Leaf)
 	}
-	// an intent proof carries no locktime
-	if slices.ContainsFunc(l.Asm, isCLTV) && c.t.typ == model.Proof {
+	if slices.ContainsFunc(l.Asm, isCLTV) && c.t.typ == model.Proof && in.onchain {
 		return fmt.Errorf(
-			"%w: leaf %q needs an absolute locktime, which a proof does not set",
+			"%w: leaf %q needs a locktime, which arkd's commitment transaction does not set",
 			failure.ErrUnsupported, l.Name,
 		)
 	}
@@ -219,7 +222,7 @@ func (c *compiler) spend(in *input, s *schema.Spend) error {
 		if err != nil {
 			return err
 		}
-		in.arguments = append(in.arguments, b)
+		in.arguments = append(in.arguments, argument{field: want[i], value: b})
 	}
 	in.witness = map[string]byteTemplate{}
 	for _, w := range l.Witness {
@@ -313,7 +316,7 @@ func contractErr(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, contract.ErrNoCosigner):
+	case errors.Is(err, contract.ErrNoBatchCosigner):
 		return fmt.Errorf("%w: %v", failure.ErrUnsupported, err)
 	case errors.Is(err, contract.ErrBadTree):
 		return fmt.Errorf("%w: %v", failure.ErrIneligible, err)
@@ -325,7 +328,7 @@ func contractErr(err error) error {
 
 func isCLTV(tok string) bool { return tok == "OP_CHECKLOCKTIMEVERIFY" || tok == "OP_NOP2" }
 
-// checkClosure returns a virtual spend leaf's absolute locktime, nil without one. The emulator
+// checkClosure returns an offchain spend leaf's absolute locktime, nil without one. The emulator
 // accepts only ark-lib closures on a leaf naming its key, and arkd builds a locktime only from a
 // CLTV multisig.
 func checkClosure(
@@ -336,10 +339,10 @@ func checkClosure(
 	f := in.contract.def.FindFunction(in.function)
 	l := f.FindLeaf(in.leaf)
 	emulated := slices.ContainsFunc(l.Asm, func(tok string) bool {
-		return strings.HasPrefix(tok, "<EMULATOR_KEY:") || strings.HasPrefix(tok, "<SIGNER_KEY:") ||
-			strings.HasPrefix(tok, "<TWEAK:")
+		return asm.Tweaked(tok, asm.EmulatorKey) || asm.Tweaked(tok, asm.OperatorKey) ||
+			asm.Tweaked(tok, "TWEAK")
 	})
-	cltv := typ == model.Virtual && slices.ContainsFunc(l.Asm, isCLTV)
+	cltv := typ != model.Onchain && slices.ContainsFunc(l.Asm, isCLTV)
 	if !emulated && !cltv {
 		return nil, nil
 	}

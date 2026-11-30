@@ -91,7 +91,6 @@
         "tags": [
           "ExecutorService"
         ],
-        "description": "GetDelegation returns a delegation with its coins, by ?address=.",
         "operationId": "ExecutorService_GetDelegation",
         "parameters": [
           {
@@ -171,7 +170,6 @@
         "tags": [
           "ExecutorService"
         ],
-        "description": "GetInfo tells the daemon's version, network and keys.",
         "operationId": "ExecutorService_GetInfo",
         "responses": {
           "200": {
@@ -495,23 +493,23 @@
         "title": "GetInfoResponse",
         "type": "object",
         "properties": {
-          "cosignerPubkey": {
+          "batchCosignerPubkey": {
             "type": "string",
-            "description": "cosigner_pubkey is the compressed key that cosigns arkd's vtxo trees."
+            "description": "batch_cosigner_pubkey is the daemon's own compressed key, which cosigns arkd's batch trees."
           },
           "emulatorPubkey": {
             "type": "string",
-            "description": "emulator_pubkey merges into server_pubkey once arkd's signer runs the arkade covenants."
-          },
-          "encryptionPubkey": {
-            "type": "string",
-            "description": "encryption_pubkey seals template secrets for this daemon; empty without an encryption key."
+            "description": "emulator_pubkey merges into operator_pubkey once arkd's signer runs the arkade contracts."
           },
           "network": {
             "type": "string"
           },
-          "serverPubkey": {
+          "operatorPubkey": {
             "type": "string"
+          },
+          "sealingPubkey": {
+            "type": "string",
+            "description": "sealing_pubkey seals template secrets for this daemon; empty without a sealing key."
           },
           "version": {
             "type": "string"
@@ -606,8 +604,7 @@
         "type": "object",
         "properties": {
           "document": {
-            "type": "string",
-            "description": "document is the artifact JSON document."
+            "type": "string"
           }
         }
       },
@@ -655,8 +652,7 @@
         "type": "object",
         "properties": {
           "document": {
-            "type": "string",
-            "description": "document is the template JSON document."
+            "type": "string"
           }
         }
       },

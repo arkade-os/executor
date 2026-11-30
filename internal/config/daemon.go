@@ -66,8 +66,8 @@ func NewDaemon(ctx context.Context, cfg Config) (_ *Daemon, err error) {
 		db.Delegations(),
 		db.Streams(),
 		indexer,
-		cfg.CosignerKey.PubKey(),
-		cfg.EncryptionKey,
+		cfg.BatchCosignerKey.PubKey(),
+		cfg.SealingKey,
 		arkInfo.SignerPubkey,
 		emulatorKey,
 		arkInfo.Network,
@@ -88,7 +88,7 @@ func NewDaemon(ctx context.Context, cfg Config) (_ *Daemon, err error) {
 		indexer,
 		chain,
 		emu,
-		cfg.CosignerKey,
+		cfg.BatchCosignerKey,
 		db.Coins(),
 		db.Attempts(),
 		db.Summaries(),
@@ -198,12 +198,16 @@ func defaultTemplates(cfg Config, standalone bool) (artifacts, docs map[string][
 	maps.Copy(artifacts, templates.Artifacts)
 	maps.Copy(docs, templates.Templates)
 	if standalone {
-		for name, doc := range templates.EmulatorArtifacts {
-			artifacts["emulator/"+name] = doc
-		}
-		for name, doc := range templates.EmulatorTemplates {
-			docs["emulator/"+name] = doc
-		}
+		maps.Copy(artifacts, prefixed("emulator/", templates.EmulatorArtifacts))
+		maps.Copy(docs, prefixed("emulator/", templates.EmulatorTemplates))
 	}
 	return artifacts, docs
+}
+
+func prefixed(prefix string, docs map[string][]byte) map[string][]byte {
+	out := make(map[string][]byte, len(docs))
+	for name, doc := range docs {
+		out[prefix+name] = doc
+	}
+	return out
 }

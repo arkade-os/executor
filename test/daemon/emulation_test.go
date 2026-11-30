@@ -31,7 +31,7 @@ func TestBothEmulatorsServeOneDaemon(t *testing.T) {
 	)
 	require.Len(t, renewKeys(t, old), 2, "arkd's key next to the emulator's tweaked key")
 	require.Len(t, renewKeys(t, signerOnly), 1, "arkd's tweaked key alone")
-	require.False(t, renewKeys(t, signerOnly)[0].IsEqual(d.Server))
+	require.False(t, renewKeys(t, signerOnly)[0].IsEqual(d.Operator))
 
 	expiry := time.Now().Add(500 * time.Second)
 	d.Arkd.FundAged(signerOnly.Inputs[0].Script, 10_000, time.Hour, expiry)
@@ -46,7 +46,7 @@ func TestBothEmulatorsServeOneDaemon(t *testing.T) {
 }
 
 func TestArkdFinalizesTheOffchainSpendOfItsTweakedKey(t *testing.T) {
-	d := Start(t, WithEncryptionKey)
+	d := Start(t, WithSealingKey)
 	templateID := registerDoc(t, d, signerKeyed(fixture(t, "vhtlc_claim.json")))
 	w := registerDelegationWith(t, d, templateID, newSwap(t, d, templateID).variables)
 
@@ -120,16 +120,16 @@ func TestStandaloneEmulatorSigningWithTheSignerKeyIsRefused(t *testing.T) {
 	standin := newArk()
 	cfg := config.Default()
 	cfg.DatabaseURL, cfg.Port, cfg.AdminPort = dsn, FreePort(t), FreePort(t)
-	cfg.DefaultTemplates, cfg.CosignerKey, cfg.Chain = false, newKey(4), newChain()
+	cfg.DefaultTemplates, cfg.BatchCosignerKey, cfg.Chain = false, newKey(4), newChain()
 	cfg.Ark, cfg.Indexer = standin, arkd.NewIndexer(standin, standin)
-	cfg.Emulator = &emulator{signer: standin.server.PubKey(), key: standin.server, ark: standin}
+	cfg.Emulator = &emulator{signer: standin.operator.PubKey(), key: standin.operator, ark: standin}
 
 	_, err := config.NewDaemon(t.Context(), cfg)
 	require.ErrorContains(t, err, "signs with arkd's signer key")
 }
 
 func signerKeyed(doc []byte) []byte {
-	return bytes.ReplaceAll(doc, []byte("<EMULATOR_KEY:"), []byte("<SIGNER_KEY:"))
+	return bytes.ReplaceAll(doc, []byte("<EMULATOR_KEY:"), []byte("<OPERATOR_KEY:"))
 }
 
 func renewKeys(t *testing.T, w delegation) []*btcec.PublicKey {

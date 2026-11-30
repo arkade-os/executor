@@ -93,8 +93,6 @@ func withoutPrevoutTxs(tx string) (string, error) {
 	return ptx.B64Encode()
 }
 
-// verifySigned checks the ark transaction and every checkpoint came back as submitted, with a
-// valid signature of every key their leaves name.
 func verifySigned(
 	tx string, checkpoints []string, signedTx string, signedCheckpoints []string,
 ) error {

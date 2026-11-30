@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
 	delegationapp "github.com/arkade-os/executor/internal/core/application/delegation"
 	registryapp "github.com/arkade-os/executor/internal/core/application/registry"
 	"github.com/arkade-os/executor/internal/core/domain/delegation"
@@ -35,6 +36,7 @@ const (
 var (
 	errNotSelected = errors.New("not selected by a batch within the intent timeout")
 	errNotLanded   = errors.New("its batch did not spend the coins")
+	never          = time.Unix(1<<40, 0)
 )
 
 type Limits struct {
@@ -52,41 +54,41 @@ type Limits struct {
 }
 
 type Service struct {
-	delegations *delegationapp.Service
-	templates   *registryapp.Service
-	ark         ports.Signer
-	indexer     ports.Indexer
-	chain       ports.ChainWatcher
-	emulator    ports.Emulator
-	cosignerKey *btcec.PrivateKey // signs arkd's vtxo tree
-	cosigner    string            // its public key, compressed hex, as arkd names tree cosigners
-	coins       delegation.CoinRepository
-	attempts    delegation.AttemptRepository
-	summaries   ports.SummaryRepository
-	limits      Limits
-	info        ports.ArkInfo
-	nextDue     time.Time // the next coin to become ready, zero when none will
-	dispatched  time.Time
-	sub         ports.Subscription
-	chainSub    ports.ChainSubscription
-	tip         delegation.Tip
-	inflight    map[string]string // the status each script is being listed for
-	listing     chan struct{}
-	events      chan any
-	ctx         context.Context
-	stop        context.CancelFunc
-	done        chan struct{}
-	wg          sync.WaitGroup
-	slots       chan struct{} // the offchain worker pool
-	timer       *time.Timer
-	pending     map[int64]*pending
-	entries     map[int64]execution.Entry // queued by delegation, touched by the loop only
-	session     execution.Session
-	batch       *batchWorker
-	status      atomic.Pointer[Status]
-	beat        atomic.Int64 // when the loop last handled something, unix nanoseconds
-	wake        atomic.Int64 // when its timer is set to fire, zero when unset
-	started     time.Time
+	delegations      *delegationapp.Service
+	templates        *registryapp.Service
+	ark              ports.Signer
+	indexer          ports.Indexer
+	chain            ports.ChainWatcher
+	emulator         ports.Emulator
+	batchCosignerKey *btcec.PrivateKey // signs arkd's vtxo tree
+	batchCosigner    string            // its public key, as arkd names tree cosigners
+	coins            delegation.CoinRepository
+	attempts         delegation.AttemptRepository
+	summaries        ports.SummaryRepository
+	limits           Limits
+	info             ports.ArkInfo
+	nextDue          time.Time // the next coin to become ready, zero when none will
+	dispatched       time.Time
+	sub              ports.Subscription
+	chainSub         ports.ChainSubscription
+	tip              delegation.Tip
+	inflight         map[string]string // the status each script is being listed for
+	listing          chan struct{}
+	events           chan any
+	ctx              context.Context
+	stop             context.CancelFunc
+	done             chan struct{}
+	wg               sync.WaitGroup
+	slots            chan struct{} // the offchain worker pool
+	timer            *time.Timer
+	pending          map[int64]*pending
+	entries          map[int64]execution.Entry // queued by delegation, touched by the loop only
+	session          execution.Session
+	batch            *batchWorker
+	status           atomic.Pointer[Status]
+	beat             atomic.Int64 // when the loop last handled something, unix nanoseconds
+	wake             atomic.Int64 // when its timer is set to fire, zero when unset
+	started          time.Time
 
 	attemptsSucceeded, attemptsFailed uint64 // since the daemon started
 	templateFailures                  uint64 // failures charged to a template
@@ -153,7 +155,7 @@ func NewService(
 ) *Service {
 	s := &Service{
 		delegations: delegations, templates: templates, ark: ark, indexer: indexer, chain: chain,
-		emulator: emulator, cosignerKey: key, coins: coins, attempts: attempts,
+		emulator: emulator, batchCosignerKey: key, coins: coins, attempts: attempts,
 		summaries: summaries, limits: limits, events: make(chan any, 256),
 		slots:    make(chan struct{}, limits.OffchainConcurrency),
 		pending:  map[int64]*pending{},
@@ -162,7 +164,7 @@ func NewService(
 		listing:  make(chan struct{}, maxListings),
 	}
 	if key != nil {
-		s.cosigner = hex.EncodeToString(key.PubKey().SerializeCompressed())
+		s.batchCosigner = hex.EncodeToString(key.PubKey().SerializeCompressed())
 	}
 	s.batch = newBatchWorker(s)
 	return s
@@ -297,7 +299,7 @@ func (s *Service) handle(ev any, now time.Time) {
 		log.WithFields(log.Fields{"txid": ev.Txid, "outputs": len(ev.Outputs)}).
 			Debug("script event")
 		s.update(scriptsOf(ev.Outputs), now, func(w delegation.Watched) []delegation.Coin {
-			return syncVtxos(w, ev.Outputs, false)
+			return syncVtxos(w, ev.Outputs, false, s.ownerAt(w, now))
 		})
 	case ports.ChainEvent:
 		s.chainEvent(ev, now)
@@ -321,7 +323,9 @@ func (s *Service) handle(ev any, now time.Time) {
 		s.update(
 			slices.Collect(maps.Keys(ev)),
 			now,
-			func(w delegation.Watched) []delegation.Coin { return syncVtxos(w, ev[w.Script], true) },
+			func(w delegation.Watched) []delegation.Coin {
+				return syncVtxos(w, ev[w.Script], true, s.ownerAt(w, now))
+			},
 		)
 	case delegation.Delegation:
 		s.follow(ev)
@@ -454,6 +458,7 @@ func (s *Service) failed(ev attemptFailed, now time.Time) {
 			log.WithError(err).WithField("delegation", a.DelegationID).Error("backoff tuple")
 		}
 		s.release(a.Coins, now)
+		s.yield(a, now)
 	} else {
 		s.release(a.Coins, now.Add(ev.retryIn))
 	}
@@ -742,17 +747,7 @@ func (s *Service) follow(d delegation.Delegation) {
 	if !active {
 		s.withdraw(d.ID)
 	}
-	var scripts []string
-	for _, in := range d.Inputs {
-		if in.Script != "" && !slices.Contains(scripts, in.Script) {
-			scripts = append(scripts, in.Script)
-		}
-	}
-	slices.Sort(scripts)
-	watched, err := s.coins.Watched(s.ctx, scripts)
-	if err == nil {
-		err = s.move(watched)
-	}
+	watched, err := s.moveScripts(inputScripts(d.Inputs), time.Now(), delegation.Attempt{})
 	if err != nil {
 		if s.ctx.Err() == nil {
 			log.WithError(err).WithField("id", d.ID).Error("follow delegation")
@@ -819,28 +814,90 @@ func (s *Service) rehome(scripts []string) error {
 	if len(scripts) == 0 {
 		return nil
 	}
-	watched, err := s.coins.Watched(s.ctx, scripts)
-	if err != nil {
-		return err
-	}
-	return s.move(watched)
+	_, err := s.moveScripts(scripts, time.Now(), delegation.Attempt{})
+	return err
 }
 
-func (s *Service) move(watched []delegation.Watched) error {
+func (s *Service) moveScripts(
+	scripts []string, now time.Time, failed delegation.Attempt,
+) ([]delegation.Watched, error) {
+	watched, err := s.coins.Watched(s.ctx, scripts)
+	if err != nil {
+		return nil, err
+	}
+	return watched, s.move(watched, now, failed)
+}
+
+func (s *Service) yield(a delegation.Attempt, now time.Time) {
+	d, err := s.delegations.GetDelegation(s.ctx, a.DelegationID)
+	if err == nil {
+		_, err = s.moveScripts(inputScripts(d.Inputs), now, a)
+	}
+	if err != nil && s.ctx.Err() == nil {
+		log.WithError(err).WithField("delegation", a.DelegationID).Error("yield coins")
+	}
+}
+
+func (s *Service) move(
+	watched []delegation.Watched, now time.Time, failed delegation.Attempt,
+) error {
+	var moved []delegation.Coin
 	for _, w := range watched {
-		moved, err := s.coins.Move(s.ctx, w.Script, w.Owner())
-		if err != nil {
-			return err
-		}
-		for _, c := range moved {
-			if err := s.coins.ClearBackoff(s.ctx, c.Outpoint); err != nil && s.ctx.Err() == nil {
-				log.WithError(err).WithField("outpoint", c.Outpoint).Error("clear tuple backoff")
+		for _, c := range w.Coins {
+			o := s.owner(w, c, now, failed)
+			if o.DelegationID == c.DelegationID && o.Input == c.Input {
+				continue
 			}
-			log.WithFields(log.Fields{"outpoint": c.Outpoint, "delegation": c.DelegationID}).
-				Debug("coin moved")
+			c.DelegationID, c.Input = o.DelegationID, o.Input
+			c.Due = s.due(c, now)
+			moved = append(moved, c)
 		}
 	}
+	if err := s.coins.Upsert(s.ctx, moved...); err != nil {
+		return err
+	}
+	for _, c := range moved {
+		log.WithFields(log.Fields{"outpoint": c.Outpoint, "delegation": c.DelegationID}).
+			WithField("due", c.Due).Debug("coin moved")
+	}
 	return nil
+}
+
+func (s *Service) owner(
+	w delegation.Watched, c delegation.Coin, now time.Time, failed delegation.Attempt,
+) delegation.Claim {
+	if len(w.Claims) == 1 {
+		return w.Claims[0]
+	}
+	type when struct {
+		at  time.Time
+		now bool
+	}
+	dues := make(map[delegation.Claim]when, len(w.Claims))
+	for _, cl := range w.Claims {
+		inst, err := s.delegations.Instance(s.ctx, cl.DelegationID)
+		if err != nil || inst.Disabled {
+			dues[cl] = when{at: never}
+			continue
+		}
+		c.DelegationID, c.Input = cl.DelegationID, cl.Input
+		at := dueAt(inst.Template, c, now)
+		if retry := now.Add(s.limits.RetryDelay); cl.DelegationID == failed.DelegationID &&
+			slices.Contains(failed.Coins, c.Outpoint) && retry.After(at) {
+			at = retry
+		}
+		final := s.tip.Final(cl.Locktime) && s.tip.Final(arklib.AbsoluteLocktime(cl.TxLocktime))
+		dues[cl] = when{at: at, now: final}
+	}
+	return w.Owner(func(cl delegation.Claim) (time.Time, bool) { return dues[cl].at, dues[cl].now })
+}
+
+func (s *Service) ownerAt(
+	w delegation.Watched, now time.Time,
+) func(delegation.Coin) delegation.Claim {
+	return func(c delegation.Coin) delegation.Claim {
+		return s.owner(w, c, now, delegation.Attempt{})
+	}
 }
 
 // chainEvent applies a new tip to the onchain coins, or has the script listed when its status is
@@ -902,7 +959,7 @@ func (s *Service) reconcileOnchain(ev unspents, now time.Time) {
 	}
 	delete(s.inflight, ev.script)
 	if !s.update([]string{ev.script}, now, func(w delegation.Watched) []delegation.Coin {
-		return syncUtxos(w, ev.utxos, s.tip, now)
+		return syncUtxos(w, ev.utxos, s.tip, now, s.ownerAt(w, now))
 	}) {
 		return
 	}
@@ -1060,6 +1117,17 @@ func dueAt(inst *template.Instance, c delegation.Coin, now time.Time) time.Time 
 		src.Outpoint = *op
 	}
 	return inst.DueAt(c.Input, src, now)
+}
+
+func inputScripts(inputs []delegation.Input) []string {
+	var scripts []string
+	for _, in := range inputs {
+		if in.Script != "" && !slices.Contains(scripts, in.Script) {
+			scripts = append(scripts, in.Script)
+		}
+	}
+	slices.Sort(scripts)
+	return scripts
 }
 
 func scriptsOf(outputs []ports.Output) []string {

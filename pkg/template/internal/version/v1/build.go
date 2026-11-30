@@ -3,6 +3,7 @@ package v1
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/arkade-os/executor/pkg/template/internal/model"
@@ -11,6 +12,7 @@ import (
 	"github.com/arkade-os/emulator/pkg/arkade"
 	"github.com/arkade-os/executor/pkg/template/artifact"
 	"github.com/arkade-os/executor/pkg/template/internal/asm"
+	"github.com/arkade-os/executor/pkg/template/internal/contract"
 	"github.com/arkade-os/executor/pkg/template/internal/failure"
 	"github.com/btcsuite/btcd/psbt/v2"
 	"github.com/btcsuite/btcd/wire/v2"
@@ -179,7 +181,6 @@ func place(outs []*wire.TxOut, pos []int, ext int) []*wire.TxOut {
 func (i *Instance) spends(d *draft) ([]spending, error) {
 	out := make([]spending, len(i.tmpl.inputs))
 	for slot, in := range i.tmpl.inputs {
-		fn := in.selected
 		out[slot].leaf = in.selectedLeaf
 		out[slot].proof = i.contracts[slot].Proofs[[2]string{in.function, in.leaf}]
 		for _, w := range out[slot].leaf.Witness {
@@ -199,14 +200,14 @@ func (i *Instance) spends(d *draft) ([]spending, error) {
 			continue
 		}
 		e := &arkade.EmulatorEntry{Vin: uint16(slot), Script: bytes.Clone(cov)}
-		for k, f := range fn.Arkade.Inputs {
-			raw, err := i.decoded(in.arguments[k], f.Type, d, slot)
+		for _, a := range in.arguments {
+			raw, err := i.decoded(a.value, a.field.Type, d, slot)
 			if err != nil {
-				return nil, fmt.Errorf("input %q argument %q: %w", in.name, f.Name, err)
+				return nil, fmt.Errorf("input %q argument %q: %w", in.name, a.field.Name, err)
 			}
 			e.Witness = append(e.Witness, raw)
 		}
-		// the first declared input ends on top of the stack
+		// the first flattened input ends on top of the stack
 		slices.Reverse(e.Witness)
 		out[slot].entry = e
 	}
@@ -256,6 +257,33 @@ func (i *Instance) packet(
 				return nil, err
 			}
 		}
+		in := i.tmpl.inputs[slot]
+		if hashes := unspentCovenants(in.contract.def, c, in.function); len(hashes) > 0 {
+			if err := txutils.SetArkPsbtField(
+				ptx, slot, txutils.ArkadeTweakField, hashes,
+			); err != nil {
+				return nil, fmt.Errorf("%w: %v", failure.ErrUnsupported, err)
+			}
+		}
 	}
 	return ptx, nil
+}
+
+// unspentCovenants hashes the covenants of c but spent whose tweaked operator key a leaf of def
+// names: arkd accepts such a leaf only when the emulator packet runs its covenant or the input
+// reveals the covenant's hash.
+func unspentCovenants(def *artifact.Definition, c *contract.Contract, spent string) [][]byte {
+	var hashes [][]byte
+	for _, fn := range slices.Sorted(maps.Keys(c.Covenants)) {
+		tweaked := "<" + asm.OperatorKey + ":" + fn + ">"
+		named := slices.ContainsFunc(def.Functions, func(f artifact.Function) bool {
+			return slices.ContainsFunc(f.Leaves, func(l artifact.Leaf) bool {
+				return slices.Contains(l.Asm, tweaked)
+			})
+		})
+		if fn != spent && named {
+			hashes = append(hashes, arkade.ArkadeScriptHash(c.Covenants[fn]))
+		}
+	}
+	return hashes
 }

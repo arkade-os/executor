@@ -114,3 +114,5 @@ require (
 	google.golang.org/protobuf v1.36.11 // indirect
 	modernc.org/libc v1.61.0 // indirect
 )
+
+replace github.com/arkade-os/arkd/pkg/ark-lib => github.com/ArkLabsHQ/arkd/pkg/ark-lib v0.8.1-0.20261126173337-3509f1c89707

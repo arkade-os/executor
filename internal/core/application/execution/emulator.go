@@ -113,6 +113,9 @@ func withBoarding(in *execution.Intent, commitment string) (*psbt.Packet, error)
 		}
 		tx.Inputs[j].TaprootLeafScript = in.Tx.Inputs[i].TaprootLeafScript
 		tx.Inputs[j].WitnessUtxo = in.Tx.Inputs[i].WitnessUtxo
+		if err := execution.CopyConditionWitness(tx, j, in.Tx, i); err != nil {
+			return nil, err
+		}
 	}
 	return tx, nil
 }

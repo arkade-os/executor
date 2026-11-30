@@ -3,7 +3,6 @@ package v1
 import (
 	"fmt"
 	"math"
-	"strings"
 
 	"github.com/arkade-os/emulator/pkg/arkade"
 	"github.com/arkade-os/executor/pkg/template/internal/asm"
@@ -22,7 +21,7 @@ const (
 )
 
 // locks reads the stated locktime and sequences; arkd derives both itself for a virtual spend and
-// a proof carries no locktime.
+// a proof takes its locktime from the spent leaves.
 func (c *compiler) locks() error {
 	spec := func(v *schema.IntOrVar, what string) (*lockSpec, error) {
 		if v == nil {
@@ -189,12 +188,13 @@ func offlineSigners(tokens []string, directOnchain bool) (signer, emulator bool,
 			return false, false, fmt.Errorf("%w: checksig has no key", failure.ErrUnsupported)
 		}
 		key := tokens[n-1]
+		m := asm.Placeholder.FindStringSubmatch(key)
 		switch {
-		case strings.HasPrefix(key, "<EMULATOR_KEY:") && strings.HasSuffix(key, ">"):
+		case asm.Tweaked(key, asm.EmulatorKey):
 			emulator = true
-		case strings.HasPrefix(key, "<SIGNER_KEY:") && strings.HasSuffix(key, ">"):
+		case asm.Tweaked(key, asm.OperatorKey):
 			signer = true
-		case key == "<SERVER_KEY>" && !directOnchain:
+		case m != nil && asm.ServiceKey(m[1]) == asm.OperatorKey && !directOnchain:
 			server = true
 		default:
 			return false, false, fmt.Errorf(

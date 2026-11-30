@@ -6,7 +6,7 @@
     {
       "name": "funds",
       "contract": {
-        "definition": {"artifact": "073079204c7a0765df7bc83a06e68a0064835217936888f281c52831f97e7b20"},
+        "definition": {"artifact": "0f035b3b7c6d03f77c2de70d43d741c86c13435f49552d873d15186af4e269ab"},
         "arguments": {
           "owner": "<owner>",
           "exitDelay": "<exit_delay>",

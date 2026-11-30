@@ -109,7 +109,7 @@
         {
           "name": "renew",
           "asm": [
-            "<SIGNER_KEY:renew>",
+            "<OPERATOR_KEY:renew>",
             "OP_CHECKSIG"
           ],
           "witness": [

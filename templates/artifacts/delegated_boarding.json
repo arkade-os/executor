@@ -105,7 +105,7 @@
         {
           "name": "board",
           "asm": [
-            "<SIGNER_KEY:board>",
+            "<OPERATOR_KEY:board>",
             "OP_CHECKSIG"
           ],
           "witness": [

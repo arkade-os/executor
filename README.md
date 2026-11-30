@@ -15,14 +15,17 @@ The default templates are registered at startup: `renew`, `board` (non-interacti
 Two cosigners can run a covenant, and one daemon serves both: a template picks one by the key its
 spent leaves name.
 
-- `<SIGNER_KEY:fn>` is arkd's signer key tweaked by the arkade script of `fn`: arkd's signer runs
-  the covenant and signs. A leaf may name it alone (`<SIGNER_KEY:fn> OP_CHECKSIG`), as the defaults
-  in [`templates/`](templates) do, or next to `<SERVER_KEY>`. It needs an arkd whose signer
-  emulates. arkd broadcasts the onchain transactions it cosigns, and cosigns only the collaborative
-  leaves of a confirmed output, not an exit (`OP_CHECKSEQUENCEVERIFY`) leaf.
+- `<OPERATOR_KEY:fn>` is arkd's signer key tweaked by the arkade script of `fn`: arkd's signer
+  runs the covenant and signs. A leaf may name it alone (`<OPERATOR_KEY:fn> OP_CHECKSIG`), as the
+  defaults in [`templates/`](templates) do, or next to the plain key `<OPERATOR_KEY>`, which
+  `<SERVER_KEY>` also names. These are the names the Arkade compiler emits. It needs an
+  arkd whose signer emulates. arkd broadcasts the onchain transactions it cosigns, and cosigns only
+  the collaborative leaves of a confirmed output, not an exit (`OP_CHECKSEQUENCEVERIFY`) leaf. A
+  contract with several covenants reveals the hashes of those a spend does not run in each input's
+  `ArkadeTweakField`, so that arkd accepts its whole taptree.
 - `<EMULATOR_KEY:fn>` is the key of a standalone [emulator](https://github.com/arkade-os/emulator)
   tweaked the same way, available when `EXECUTOR_EMULATOR_URL` is set. arkd settles a leaf only
-  when it names its signer key, so a virtual or proof leaf names `<SERVER_KEY>` next to it, as the
+  when it names its signer key, so a virtual or proof leaf names `<OPERATOR_KEY>` next to it, as the
   defaults in [`templates/emulator/`](templates/emulator) do. The emulator's key must differ from
   arkd's signer key.
 
@@ -42,8 +45,8 @@ make test-e2e     # end-to-end tests on the regtest stack
 make regtest-down
 ```
 
-In production use `ghcr.io/arkade-os/executor` with the variables below, and back up the cosigner
-and encryption keys.
+In production use `ghcr.io/arkade-os/executor` with the variables below, and back up the batch
+cosigner and sealing keys.
 
 - Port 7080 is the public API ([service.proto](api-spec/protobuf/executor/v1/service.proto)).
 - Port 7081 is the admin API and UI. It has no authentication, listens on every interface and
@@ -63,8 +66,8 @@ On both ports, a REST request other than `GET` or `DELETE` carries
 | `EXECUTOR_EMULATOR_URL` | gRPC address of a standalone emulator, for the templates naming `<EMULATOR_KEY:fn>` | unset |
 | `EXECUTOR_ELECTRUM_URL` | Electrum server, `tcp://host:port` or `ssl://host:port` | required |
 | `EXECUTOR_DATABASE_URL` | postgres DSN | required |
-| `EXECUTOR_COSIGNER_KEY` | private key cosigning arkd's vtxo trees, 32 bytes hex | required |
-| `EXECUTOR_ENCRYPTION_KEY` | ECIES key for template secrets, hex | unset |
+| `EXECUTOR_BATCH_COSIGNER_KEY` | private key cosigning arkd's vtxo trees, 32 bytes hex | required |
+| `EXECUTOR_SEALING_KEY` | ECIES private key template secrets are sealed to, 32 bytes hex | required |
 | `EXECUTOR_PORT` | public API port | `7080` |
 | `EXECUTOR_ADMIN_PORT` | admin API and UI port, different from `PORT` | `7081` |
 | `EXECUTOR_DEFAULT_TEMPLATES` | register the default templates at startup | `true` |
@@ -102,9 +105,9 @@ On both ports, a REST request other than `GET` or `DELETE` carries
   its template asks for. `GET /v1/admin/status` shows the queue, the planned batches and the coins
   forecast to miss their deadline.
 - **Batch checks.** Before it cosigns a batch, the daemon checks that arkd's tree pays every
-  output it registered, with its assets, in leaves its cosigner key signs from the root down, and
-  that the commitment transaction pays the onchain outputs. It does not join a batch whose expiry
-  is below `MIN_BATCH_EXPIRY`: the intents are queued again.
+  output it registered, with its assets, in leaves its batch cosigner key signs from the root
+  down, and that the commitment transaction pays the onchain outputs. It does not join a batch
+  whose expiry is below `MIN_BATCH_EXPIRY`: the intents are queued again.
 - **Caps.** A registration that meets a full cap first makes room among the delegations serving no
   coin, and is refused only when none qualifies. A delegation holding an unspent coin is never
   removed this way.
@@ -122,7 +125,7 @@ A template with a `trigger` is registered by the operator as a stream (admin `Re
 the trigger's packet, the daemon captures the trigger's variables, checks that the template locks
 the output and spawns a delegation that expires after `expires_after_seconds`.
 
-A default template with a trigger, like `claim`, starts by itself when an encryption key is
-configured. For `claim`, the receiver seals its terms (preimage, program to pay, least amount) to
-the daemon's encryption key and the template id, and the funder puts that ciphertext in the packet.
-The daemon claims only an output that pays that program at least that amount.
+A default template with a trigger, like `claim`, starts by itself. For `claim`, the receiver seals
+its terms (preimage, program to pay, least amount) to the daemon's sealing key and the template
+id, and the funder puts that ciphertext in the packet. The daemon claims only an output that pays
+that program at least that amount.

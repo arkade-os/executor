@@ -81,7 +81,7 @@ func batchSigning(t *testing.T, d executor) <-chan struct{} {
 	ark, err := client.NewClient(arkURL, "e2e")
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
-	cosigner := hex.EncodeToString(d.cfg.CosignerKey.PubKey().SerializeCompressed())
+	cosigner := hex.EncodeToString(d.cfg.BatchCosignerKey.PubKey().SerializeCompressed())
 	events, stop, err := ark.GetEventStream(ctx, []string{cosigner})
 	require.NoError(t, err)
 	t.Cleanup(func() { stop(); cancel(); ark.Close() })

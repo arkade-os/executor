@@ -102,6 +102,10 @@ WHERE status = 'active' AND id IN (
     SELECT d.id FROM delegations d
     WHERE d.status = 'active' AND d.stream_id IS NULL AND d.created_at <= @registered_before::timestamptz
       AND NOT EXISTS (SELECT 1 FROM coins c WHERE c.delegation_id = d.id)
+      AND NOT EXISTS (
+          SELECT 1 FROM claims JOIN coins c ON c.script = claims.script AND c.onchain = claims.onchain
+          WHERE claims.delegation_id = d.id AND c.status = 'present'
+      )
     ORDER BY d.id
     LIMIT @max_count::int
     FOR UPDATE SKIP LOCKED
@@ -114,6 +118,10 @@ WHERE id IN (
     SELECT d.id FROM delegations d
     WHERE d.status = 'active' AND d.stream_id IS NULL AND d.created_at <= @registered_before::timestamptz
       AND NOT EXISTS (SELECT 1 FROM coins c WHERE c.delegation_id = d.id)
+      AND NOT EXISTS (
+          SELECT 1 FROM claims JOIN coins c ON c.script = claims.script AND c.onchain = claims.onchain
+          WHERE claims.delegation_id = d.id AND c.status = 'present'
+      )
       AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.delegation_id = d.id)
     ORDER BY d.id
     LIMIT @max_count::int
@@ -133,6 +141,10 @@ WHERE status = 'active' AND id IN (
       AND NOT EXISTS (
           SELECT 1 FROM coins c WHERE c.delegation_id = d.id
             AND (c.status = 'present' OR c.updated_at > @quiet_since::timestamptz)
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM claims JOIN coins c ON c.script = claims.script AND c.onchain = claims.onchain
+          WHERE claims.delegation_id = d.id AND c.status = 'present'
       )
     LIMIT @max_count::int
     FOR UPDATE SKIP LOCKED
@@ -222,11 +234,6 @@ SELECT * FROM coins WHERE script = ANY (@scripts::text[]) AND status = 'present'
 SELECT coins.* FROM coins JOIN delegations ON delegations.id = coins.delegation_id
 WHERE coins.status = 'present' AND coins.onchain AND delegations.status = 'active';
 
--- name: MoveCoins :many
-UPDATE coins SET delegation_id = @delegation_id, input = @input, updated_at = now()
-WHERE script = @script AND onchain = @onchain AND status = 'present' AND (delegation_id, input) <> (@delegation_id, @input)
-RETURNING *;
-
 -- name: ListStrandedScripts :many
 SELECT DISTINCT coins.script FROM coins JOIN delegations ON delegations.id = coins.delegation_id
 WHERE coins.status = 'present' AND delegations.status <> 'active' AND EXISTS (
@@ -258,8 +265,8 @@ WITH params AS (
     CROSS JOIN params
     WHERE coins.status = 'present' AND NOT coins.held AND coins.ready_at <= params.now
       AND delegations.status = 'active'
-      AND CASE WHEN claims.locktime >= 500000000 THEN claims.locktime <= params.median_time ELSE claims.locktime <= params.tip END
-      AND CASE WHEN claims.tx_locktime >= 500000000 THEN claims.tx_locktime <= params.median_time ELSE claims.tx_locktime <= params.tip END
+      AND CASE WHEN claims.locktime >= 500000000 THEN claims.locktime < params.median_time ELSE claims.locktime <= params.tip END
+      AND CASE WHEN claims.tx_locktime >= 500000000 THEN claims.tx_locktime < params.median_time ELSE claims.tx_locktime <= params.tip END
       AND (
         (claims.sequence & 2147483648::bigint) <> 0
         OR ((claims.sequence & 4194304) = 0 AND coins.height > 0 AND (params.tip + 1 - coins.height) >= (claims.sequence & 65535))
@@ -297,8 +304,8 @@ JOIN claims ON claims.delegation_id = coins.delegation_id AND claims.input = coi
 JOIN delegations ON delegations.id = coins.delegation_id
 CROSS JOIN params
 WHERE coins.status = 'present' AND NOT coins.held AND coins.ready_at > params.now AND delegations.status = 'active'
-  AND CASE WHEN claims.locktime >= 500000000 THEN claims.locktime <= params.median_time ELSE claims.locktime <= params.tip END
-  AND CASE WHEN claims.tx_locktime >= 500000000 THEN claims.tx_locktime <= params.median_time ELSE claims.tx_locktime <= params.tip END
+  AND CASE WHEN claims.locktime >= 500000000 THEN claims.locktime < params.median_time ELSE claims.locktime <= params.tip END
+  AND CASE WHEN claims.tx_locktime >= 500000000 THEN claims.tx_locktime < params.median_time ELSE claims.tx_locktime <= params.tip END
   AND (
     (claims.sequence & 2147483648::bigint) <> 0
     OR ((claims.sequence & 4194304) = 0 AND coins.height > 0 AND (params.tip + 1 - coins.height) >= (claims.sequence & 65535))

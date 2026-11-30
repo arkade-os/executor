@@ -2,6 +2,7 @@ package execution
 
 import (
 	"encoding/hex"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -13,12 +14,14 @@ import (
 	"github.com/arkade-os/arkd/pkg/ark-lib/intent"
 	"github.com/arkade-os/arkd/pkg/ark-lib/script"
 	"github.com/arkade-os/arkd/pkg/ark-lib/tree"
+	"github.com/arkade-os/arkd/pkg/ark-lib/txutils"
 	"github.com/arkade-os/emulator/pkg/arkade"
 	"github.com/arkade-os/executor/internal/core/domain/delegation"
 	"github.com/arkade-os/executor/pkg/template"
 	"github.com/arkade-os/executor/pkg/template/artifact"
 	"github.com/arkade-os/executor/templates"
 	"github.com/btcsuite/btcd/btcec/v2"
+	"github.com/btcsuite/btcd/btcec/v2/schnorr"
 	"github.com/btcsuite/btcd/psbt/v2"
 	"github.com/btcsuite/btcd/txscript/v2"
 	"github.com/btcsuite/btcd/wire/v2"
@@ -31,7 +34,7 @@ func TestBuildIntentRenewsTheCoinInFullWithProofAndMessage(t *testing.T) {
 	r := newRenewal(t, 1000)
 	in, err := BuildIntent(
 		r.inst, r.inputs, []delegation.Coin{r.coin}, r.txs, template.Fee{Dust: 330},
-		r.cosigner.PubKey(),
+		r.batchCosigner.PubKey(),
 		nil,
 	)
 	require.NoError(t, err)
@@ -45,7 +48,7 @@ func TestBuildIntentRenewsTheCoinInFullWithProofAndMessage(t *testing.T) {
 	require.NoError(t, msg.Decode(in.Message))
 	require.Equal(t, []int{}, msg.OnchainOutputIndexes)
 	require.Equal(
-		t, []string{hex.EncodeToString(r.cosigner.PubKey().SerializeCompressed())},
+		t, []string{hex.EncodeToString(r.batchCosigner.PubKey().SerializeCompressed())},
 		msg.CosignersPublicKeys,
 	)
 	require.Contains(t, in.Message, `"onchain_output_indexes":[]`)
@@ -72,7 +75,7 @@ func TestBuildIntentDeductsTheIntentFeeAndRefusesAboveMaxFee(t *testing.T) {
 	r := newRenewal(t, 1000)
 	fee := template.Fee{Dust: 330, Intent: arkfee.Config{IntentOffchainInputProgram: "500.0"}}
 	in, err := BuildIntent(
-		r.inst, r.inputs, []delegation.Coin{r.coin}, r.txs, fee, r.cosigner.PubKey(), nil,
+		r.inst, r.inputs, []delegation.Coin{r.coin}, r.txs, fee, r.batchCosigner.PubKey(), nil,
 	)
 	require.NoError(t, err)
 	require.Equal(t, int64(9_500), in.Outputs[0].Value)
@@ -80,7 +83,7 @@ func TestBuildIntentDeductsTheIntentFeeAndRefusesAboveMaxFee(t *testing.T) {
 	capped := newRenewal(t, 100)
 	_, err = BuildIntent(
 		capped.inst, capped.inputs, []delegation.Coin{capped.coin}, capped.txs, fee,
-		capped.cosigner.PubKey(), nil,
+		capped.batchCosigner.PubKey(), nil,
 	)
 	require.ErrorIs(t, err, template.ErrIneligible)
 	require.ErrorContains(t, err, "exceeds the cap 100")
@@ -91,13 +94,13 @@ func TestBuildIntentDeductsTheIntentFeeAndRefusesAboveMaxFee(t *testing.T) {
 		[]delegation.Coin{free.coin},
 		free.txs,
 		fee,
-		free.cosigner.PubKey(),
+		free.batchCosigner.PubKey(),
 		nil,
 	)
 	require.ErrorContains(t, err, "exceeds the cap 0")
 	_, err = BuildIntent(
 		free.inst, free.inputs, []delegation.Coin{free.coin}, free.txs, template.Fee{Dust: 330},
-		free.cosigner.PubKey(),
+		free.batchCosigner.PubKey(),
 		nil,
 	)
 	require.NoError(t, err, "no fee, no cap to exceed")
@@ -112,12 +115,14 @@ func TestBuildIntentPricesSweptCoinsAsRecoverable(t *testing.T) {
 		},
 	}
 	coins := []delegation.Coin{r.coin}
-	in, err := BuildIntent(r.inst, r.inputs, coins, r.txs, fee, r.cosigner.PubKey(), []bool{true})
+	in, err := BuildIntent(
+		r.inst, r.inputs, coins, r.txs, fee, r.batchCosigner.PubKey(), []bool{true},
+	)
 	require.NoError(t, err)
 	require.Equal(t, int64(10_000), in.Outputs[0].Value, "a swept coin pays no fee")
 	require.Equal(t, []bool{true}, in.Swept)
 
-	in, err = BuildIntent(r.inst, r.inputs, coins, r.txs, fee, r.cosigner.PubKey(), nil)
+	in, err = BuildIntent(r.inst, r.inputs, coins, r.txs, fee, r.batchCosigner.PubKey(), nil)
 	require.NoError(t, err)
 	require.Equal(t, int64(9_500), in.Outputs[0].Value)
 }
@@ -126,21 +131,21 @@ func TestBuildIntentRefusesCoinNotMatchingItsFundingTxOrTree(t *testing.T) {
 	r := newRenewal(t, 1000)
 	_, err := BuildIntent(
 		r.inst, r.inputs, []delegation.Coin{r.coin}, nil, template.Fee{Dust: 330},
-		r.cosigner.PubKey(), nil,
+		r.batchCosigner.PubKey(), nil,
 	)
 	require.ErrorContains(t, err, "missing source output")
 	moved := r.coin
 	moved.Script = "5120" + strings.Repeat("00", 32)
 	_, err = BuildIntent(
 		r.inst, r.inputs, []delegation.Coin{moved}, r.txs, template.Fee{Dust: 330},
-		r.cosigner.PubKey(), nil,
+		r.batchCosigner.PubKey(), nil,
 	)
 	require.ErrorContains(t, err, "differs from its source output")
 	wrong := r.inputs[0]
 	wrong.Tapscripts = nil
 	_, err = BuildIntent(
 		r.inst, []delegation.Input{wrong}, []delegation.Coin{r.coin}, r.txs,
-		template.Fee{Dust: 330}, r.cosigner.PubKey(), nil,
+		template.Fee{Dust: 330}, r.batchCosigner.PubKey(), nil,
 	)
 	require.ErrorContains(t, err, "not in the registered tree")
 }
@@ -149,7 +154,7 @@ func TestIntentForfeitSpendsTheVtxoIntoItsBatchConnector(t *testing.T) {
 	r := newRenewal(t, 1000)
 	in, err := BuildIntent(
 		r.inst, r.inputs, []delegation.Coin{r.coin}, r.txs, template.Fee{Dust: 330},
-		r.cosigner.PubKey(),
+		r.batchCosigner.PubKey(),
 		nil,
 	)
 	require.NoError(t, err)
@@ -182,11 +187,80 @@ func TestIntentForfeitSpendsTheVtxoIntoItsBatchConnector(t *testing.T) {
 	require.ErrorContains(t, err, "connector not found")
 }
 
+func TestBuildIntentLocksProofAndForfeitAtTheLeafLocktime(t *testing.T) {
+	c := newVHTLC(t, refundProofDoc(t), nil)
+	lock := uint32(now.Add(24 * time.Hour).Unix())
+	in, err := BuildIntent(
+		c.inst, c.inputs, []delegation.Coin{c.coin}, c.txs, template.Fee{Dust: 330},
+		c.batchCosigner.PubKey(), nil,
+	)
+	require.NoError(t, err)
+	require.Equal(t, lock, in.Tx.UnsignedTx.LockTime)
+
+	proof, err := psbt.NewFromRawBytes(strings.NewReader(in.Proof), true)
+	require.NoError(t, err)
+	require.Equal(t, lock, proof.UnsignedTx.LockTime)
+	for _, txin := range proof.UnsignedTx.TxIn {
+		require.Equal(t, uint32(wire.MaxTxInSequenceNum-1), txin.Sequence)
+	}
+	signProof(t, proof, c.operator, c.emulator)
+	signed, err := proof.B64Encode()
+	require.NoError(t, err)
+	require.NoError(t, intent.Verify(signed, in.Message, nil))
+	final, err := intent.Proof{Packet: *proof}.FinalizeAndExtract()
+	require.NoError(t, err)
+	fetcher, err := txutils.GetPrevOutputFetcher(proof)
+	require.NoError(t, err)
+	for i, txin := range final.TxIn {
+		prevout := fetcher.FetchPrevOutput(txin.PreviousOutPoint)
+		engine, err := txscript.NewEngine(
+			prevout.PkScript, final, i, txscript.StandardVerifyFlags, nil,
+			txscript.NewTxSigHashes(final, fetcher), prevout.Value, fetcher,
+		)
+		require.NoError(t, err)
+		require.NoError(t, engine.Execute(), "input %d", i)
+	}
+
+	b := newBatch(t, in.Outputs, 1)
+	forfeits, err := in.Forfeits(
+		map[string]*psbt.Packet{c.coin.Outpoint: b.ConnectorTree.Leaves()[0]}, b.forfeitScript,
+	)
+	require.NoError(t, err)
+	forfeit, err := psbt.NewFromRawBytes(strings.NewReader(forfeits[0]), true)
+	require.NoError(t, err)
+	require.Equal(t, lock, forfeit.UnsignedTx.LockTime)
+	require.Equal(t, uint32(wire.MaxTxInSequenceNum-1), forfeit.UnsignedTx.TxIn[0].Sequence)
+}
+
+func TestForfeitCarriesTheConditionWitness(t *testing.T) {
+	doc, artifacts := htlcTemplate(t, "claim_batch.json")
+	c := newVHTLC(t, doc, artifacts)
+	in, err := BuildIntent(
+		c.inst, c.inputs, []delegation.Coin{c.coin}, c.txs, template.Fee{Dust: 330},
+		c.batchCosigner.PubKey(), nil,
+	)
+	require.NoError(t, err)
+	preimage, err := txutils.GetArkPsbtConditionWitness(in.Tx, 0)
+	require.NoError(t, err)
+	require.NotEmpty(t, preimage)
+
+	b := newBatch(t, in.Outputs, 1)
+	forfeits, err := in.Forfeits(
+		map[string]*psbt.Packet{c.coin.Outpoint: b.ConnectorTree.Leaves()[0]}, b.forfeitScript,
+	)
+	require.NoError(t, err)
+	forfeit, err := psbt.NewFromRawBytes(strings.NewReader(forfeits[0]), true)
+	require.NoError(t, err)
+	witness, err := txutils.GetArkPsbtConditionWitness(forfeit, 0)
+	require.NoError(t, err)
+	require.Equal(t, preimage, witness)
+}
+
 func TestBoardingIntentSpendsOnchainInputAndNeedsNoForfeit(t *testing.T) {
 	b := newBoarding(t)
 	in, err := BuildIntent(
 		b.inst, b.inputs, []delegation.Coin{b.coin}, b.txs, template.Fee{Dust: 330},
-		b.cosigner.PubKey(),
+		b.batchCosigner.PubKey(),
 		nil,
 	)
 	require.NoError(t, err)
@@ -203,7 +277,7 @@ func TestForfeitsSkipTheBoardingInputs(t *testing.T) {
 	r := newRenewal(t, 1000)
 	in, err := BuildIntent(
 		r.inst, r.inputs, []delegation.Coin{r.coin}, r.txs, template.Fee{Dust: 330},
-		r.cosigner.PubKey(),
+		r.batchCosigner.PubKey(),
 		nil,
 	)
 	require.NoError(t, err)
@@ -238,7 +312,7 @@ func TestForfeitsSkipTheSweptInputs(t *testing.T) {
 	r := newRenewal(t, 1000)
 	in, err := BuildIntent(
 		r.inst, r.inputs, []delegation.Coin{r.coin}, r.txs, template.Fee{Dust: 330},
-		r.cosigner.PubKey(),
+		r.batchCosigner.PubKey(),
 		nil,
 	)
 	require.NoError(t, err)
@@ -270,20 +344,23 @@ func TestAssetPacketInputsShiftWithTheIntentMessageInput(t *testing.T) {
 
 // renewal is a renewal watch with a coin funded by a real transaction.
 type renewal struct {
-	inst                       *template.Instance
-	inputs                     []delegation.Input
-	coin                       delegation.Coin
-	txs                        map[string]*wire.MsgTx
-	server, emulator, cosigner *btcec.PrivateKey
+	inst                              *template.Instance
+	inputs                            []delegation.Input
+	coin                              delegation.Coin
+	txs                               map[string]*wire.MsgTx
+	operator, emulator, batchCosigner *btcec.PrivateKey
 }
 
 func newRenewal(t *testing.T, maxFee int64) renewal {
 	t.Helper()
-	server, emulator, cosigner, owner := testKey(1), testKey(2), testKey(3), testKey(4)
+	operator, emulator, batchCosigner, owner := testKey(1), testKey(2), testKey(3), testKey(4)
 	inst := instantiateWith(t, templates.EmulatorTemplates["renew.json"], map[string][]byte{
 		"owner": owner.PubKey().SerializeCompressed(), "exit_delay": scriptNum(1<<22 | 1),
 		"renewal_window": scriptNum(1024), "max_fee": scriptNum(maxFee),
-	}, template.Keys{Server: server.PubKey(), Emulator: emulator.PubKey(), Cosigner: cosigner.PubKey()})
+	}, template.Keys{
+		Operator: operator.PubKey(), Emulator: emulator.PubKey(),
+		BatchCosigner: batchCosigner.PubKey(),
+	})
 	source := wire.NewMsgTx(3)
 	source.AddTxIn(&wire.TxIn{PreviousOutPoint: wire.OutPoint{Index: 1}})
 	source.AddTxOut(wire.NewTxOut(10_000, inst.PkScript(0)))
@@ -307,25 +384,25 @@ func newRenewal(t *testing.T, maxFee int64) renewal {
 			Due:       now,
 			Status:    delegation.Present,
 		},
-		txs:      map[string]*wire.MsgTx{source.TxHash().String(): source},
-		server:   server,
-		emulator: emulator,
-		cosigner: cosigner,
+		txs:           map[string]*wire.MsgTx{source.TxHash().String(): source},
+		operator:      operator,
+		emulator:      emulator,
+		batchCosigner: batchCosigner,
 	}
 }
 
 // boarding is a boarding watch with a boarding input funded by a real transaction.
 type boarding struct {
-	inst                       *template.Instance
-	inputs                     []delegation.Input
-	coin                       delegation.Coin
-	txs                        map[string]*wire.MsgTx
-	server, emulator, cosigner *btcec.PrivateKey
+	inst                              *template.Instance
+	inputs                            []delegation.Input
+	coin                              delegation.Coin
+	txs                               map[string]*wire.MsgTx
+	operator, emulator, batchCosigner *btcec.PrivateKey
 }
 
 func newBoarding(t *testing.T) boarding {
 	t.Helper()
-	server, emulator, cosigner, owner := testKey(1), testKey(2), testKey(3), testKey(4)
+	operator, emulator, batchCosigner, owner := testKey(1), testKey(2), testKey(3), testKey(4)
 	inst := instantiateWith(t, templates.EmulatorTemplates["board.json"], map[string][]byte{
 		"owner": owner.PubKey().
 			SerializeCompressed(),
@@ -333,7 +410,10 @@ func newBoarding(t *testing.T) boarding {
 		"exit_delay":          scriptNum(1<<22 | 1),
 		"renewal_window":      scriptNum(1024),
 		"max_fee":             scriptNum(1000),
-	}, template.Keys{Server: server.PubKey(), Emulator: emulator.PubKey(), Cosigner: cosigner.PubKey()})
+	}, template.Keys{
+		Operator: operator.PubKey(), Emulator: emulator.PubKey(),
+		BatchCosigner: batchCosigner.PubKey(),
+	})
 	boardingTx := wire.NewMsgTx(3)
 	boardingTx.AddTxIn(&wire.TxIn{PreviousOutPoint: wire.OutPoint{Index: 1}})
 	boardingTx.AddTxOut(wire.NewTxOut(20_000, inst.PkScript(0)))
@@ -356,10 +436,10 @@ func newBoarding(t *testing.T) boarding {
 			Due:           now,
 			Status:        delegation.Present,
 		},
-		txs:      map[string]*wire.MsgTx{boardingTx.TxHash().String(): boardingTx},
-		server:   server,
-		emulator: emulator,
-		cosigner: cosigner,
+		txs:           map[string]*wire.MsgTx{boardingTx.TxHash().String(): boardingTx},
+		operator:      operator,
+		emulator:      emulator,
+		batchCosigner: batchCosigner,
 	}
 }
 
@@ -377,7 +457,7 @@ func newBatch(t *testing.T, outputs []*wire.TxOut, connectors int) testBatch {
 	require.NoError(t, err)
 	expiry := arklib.RelativeLocktime{Type: arklib.LocktimeTypeSecond, Value: 1024}
 	sweepRoot := sweepTapTreeRoot(t, forfeit, expiry)
-	cosigner := hex.EncodeToString(testKey(3).PubKey().SerializeCompressed())
+	batchCosigner := hex.EncodeToString(testKey(3).PubKey().SerializeCompressed())
 
 	leaves := make([]tree.Leaf, len(outputs))
 	for i, out := range outputs {
@@ -385,7 +465,7 @@ func newBatch(t *testing.T, outputs []*wire.TxOut, connectors int) testBatch {
 			Outputs: []tree.LeafOutput{
 				{Amount: uint64(out.Value), Script: hex.EncodeToString(out.PkScript)},
 			},
-			CosignersPublicKeys: []string{cosigner},
+			CosignersPublicKeys: []string{batchCosigner},
 		}
 	}
 	connectorLeaves := make([]tree.Leaf, connectors)
@@ -476,4 +556,45 @@ func testKey(scalar uint32) *btcec.PrivateKey {
 	var s btcec.ModNScalar
 	s.SetInt(scalar)
 	return btcec.PrivKeyFromScalar(&s)
+}
+
+func refundProofDoc(t *testing.T) []byte {
+	t.Helper()
+	var doc map[string]any
+	require.NoError(t, json.Unmarshal(fixture(t, "vhtlc_refund.json"), &doc))
+	doc["type"] = "proof"
+	delete(doc, "packets")
+	delete(doc["outputs"].([]any)[0].(map[string]any), "index")
+	out, err := json.Marshal(doc)
+	require.NoError(t, err)
+	return out
+}
+
+func signProof(t *testing.T, proof *psbt.Packet, server, emulator *btcec.PrivateKey) {
+	t.Helper()
+	packet, err := arkade.FindEmulatorPacket(proof.UnsignedTx)
+	require.NoError(t, err)
+	tweaked := arkade.ComputeArkadeScriptPrivateKey(
+		emulator, arkade.ArkadeScriptHash(packet[0].Script),
+	)
+	fetcher, err := txutils.GetPrevOutputFetcher(proof)
+	require.NoError(t, err)
+	hashes := txscript.NewTxSigHashes(proof.UnsignedTx, fetcher)
+	for i := range proof.Inputs {
+		in := &proof.Inputs[i]
+		leaf := txscript.NewBaseTapLeaf(in.TaprootLeafScript[0].Script)
+		sighash, err := txscript.CalcTapscriptSignaturehash(
+			hashes, txscript.SigHashDefault, proof.UnsignedTx, i, fetcher, leaf,
+		)
+		require.NoError(t, err)
+		hash := leaf.TapHash()
+		for _, key := range []*btcec.PrivateKey{server, tweaked} {
+			sig, err := schnorr.Sign(key, sighash)
+			require.NoError(t, err)
+			in.TaprootScriptSpendSig = append(in.TaprootScriptSpendSig, &psbt.TaprootScriptSpendSig{
+				XOnlyPubKey: schnorr.SerializePubKey(key.PubKey()), LeafHash: hash[:],
+				Signature: sig.Serialize(), SigHash: txscript.SigHashDefault,
+			})
+		}
+	}
 }

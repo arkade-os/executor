@@ -72,8 +72,10 @@ const (
 
 var (
 	encodings = []string{"schnorr-64", "raw", "raw-20", "raw-32", "scriptnum"}
-	metadata  = []string{"formatVersion", "source", "compiler", "updatedAt", "fingerprint"}
-	builtins  = map[string][]Field{
+	metadata  = []string{
+		"formatVersion", "source", "compiler", "updatedAt", "fingerprint", "codeHash",
+	}
+	builtins = map[string][]Field{
 		"AssetId":  {{"txid", "bytes32"}, {"gidx", "int"}},
 		"Outpoint": {{"txid", "bytes32"}, {"vout", "int"}},
 		"ECPoint":  {{"x", "int"}, {"y", "int"}},
@@ -330,8 +332,9 @@ func (d *Definition) checkAsm(tokens []string, names map[string]string) error {
 		}
 		parts := strings.Split(p[1], ":")
 		switch {
-		case p[1] == "SERVER_KEY", p[1] == "COSIGNER_KEY":
-		case (parts[0] == "EMULATOR_KEY" || parts[0] == "SIGNER_KEY") && len(parts) == 2:
+		case asm.ServiceKey(p[1]) == asm.OperatorKey,
+			asm.ServiceKey(p[1]) == asm.BatchCosignerKey:
+		case (parts[0] == asm.EmulatorKey || parts[0] == asm.OperatorKey) && len(parts) == 2:
 			if !d.hasCovenant(parts[1]) {
 				return invalid("%q names no function with arkade", tok)
 			}
