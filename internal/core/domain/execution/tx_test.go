@@ -15,11 +15,9 @@ import (
 	"github.com/arkade-os/arkd/pkg/ark-lib/asset"
 	"github.com/arkade-os/arkd/pkg/ark-lib/extension"
 	"github.com/arkade-os/arkd/pkg/ark-lib/script"
-	"github.com/arkade-os/arkd/pkg/ark-lib/txutils"
 	"github.com/arkade-os/emulator/pkg/arkade"
 	"github.com/arkade-os/executor/internal/core/domain/delegation"
 	"github.com/arkade-os/executor/pkg/template"
-	"github.com/arkade-os/executor/pkg/template/artifact"
 	"github.com/btcsuite/btcd/address/v2"
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcec/v2/schnorr"
@@ -46,41 +44,6 @@ func TestBuildOffchainClaimPaysTheReceiverThroughACheckpoint(t *testing.T) {
 	require.Equal(t, int64(10_000), ark.UnsignedTx.TxOut[0].Value)
 	require.Equal(t, c.coin.Outpoint, checkpoint.UnsignedTx.TxIn[0].PreviousOutPoint.String())
 	require.Equal(t, checkpoint.UnsignedTx.TxHash(), ark.UnsignedTx.TxIn[0].PreviousOutPoint.Hash)
-}
-
-func TestBuildOffchainRevealsTheCovenantsItDoesNotRun(t *testing.T) {
-	for _, name := range []string{"claim.json", "refund.json"} {
-		t.Run(name, func(t *testing.T) {
-			doc, artifacts := htlcTemplate(t, name)
-			c := newVHTLC(t, doc, artifacts)
-			txs, err := BuildOffchain(
-				c.inst, c.inputs, []delegation.Coin{c.coin}, c.txs, template.Fee{Dust: 330},
-				c.unroll,
-			)
-			require.NoError(t, err)
-			ark := decode(t, txs[0])
-			packet, err := arkade.FindEmulatorPacket(ark.UnsignedTx)
-			require.NoError(t, err)
-			spent := arkade.ArkadeScriptHash(packet[0].Script)
-			revealed, err := txutils.GetArkPsbtFields(ark, 0, txutils.ArkadeTweakField)
-			require.NoError(t, err)
-			require.Len(t, revealed, 1)
-			require.Len(t, revealed[0], 1, "the other covenant")
-			require.NotEqual(t, spent, revealed[0][0])
-
-			vtxo, err := script.ParseVtxoScript(c.inputs[0].Tapscripts)
-			require.NoError(t, err)
-			exit := arklib.RelativeLocktime{Type: arklib.LocktimeTypeBlock, Value: 1}
-			server := c.operator.PubKey()
-			require.Error(
-				t, vtxo.Validate(server, exit, true, tweaked(server, spent)...),
-				"arkd refuses the tree without the revealed hash",
-			)
-			require.NoError(
-				t, vtxo.Validate(server, exit, true, tweaked(server, spent, revealed[0][0])...),
-			)
-		})
-	}
 }
 
 func TestBuildOffchainRefusesCoinNotMatchingItsFundingTx(t *testing.T) {
@@ -193,17 +156,6 @@ type claim struct {
 func newClaim(t *testing.T) claim {
 	t.Helper()
 	return newVHTLC(t, fixture(t, "vhtlc_claim.json"), nil)
-}
-
-func htlcTemplate(t *testing.T, name string) ([]byte, map[string][]byte) {
-	t.Helper()
-	raw, err := os.ReadFile("../../../../templates/htlc/artifacts/vhtlc.json")
-	require.NoError(t, err)
-	a, err := artifact.Parse(raw)
-	require.NoError(t, err)
-	doc, err := os.ReadFile("../../../../templates/htlc/" + name)
-	require.NoError(t, err)
-	return doc, map[string][]byte{a.ID(): raw}
 }
 
 func newVHTLC(t *testing.T, doc []byte, artifacts map[string][]byte) claim {

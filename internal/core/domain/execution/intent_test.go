@@ -232,30 +232,6 @@ func TestBuildIntentLocksProofAndForfeitAtTheLeafLocktime(t *testing.T) {
 	require.Equal(t, uint32(wire.MaxTxInSequenceNum-1), forfeit.UnsignedTx.TxIn[0].Sequence)
 }
 
-func TestForfeitCarriesTheConditionWitness(t *testing.T) {
-	doc, artifacts := htlcTemplate(t, "claim_batch.json")
-	c := newVHTLC(t, doc, artifacts)
-	in, err := BuildIntent(
-		c.inst, c.inputs, []delegation.Coin{c.coin}, c.txs, template.Fee{Dust: 330},
-		c.batchCosigner.PubKey(), nil,
-	)
-	require.NoError(t, err)
-	preimage, err := txutils.GetArkPsbtConditionWitness(in.Tx, 0)
-	require.NoError(t, err)
-	require.NotEmpty(t, preimage)
-
-	b := newBatch(t, in.Outputs, 1)
-	forfeits, err := in.Forfeits(
-		map[string]*psbt.Packet{c.coin.Outpoint: b.ConnectorTree.Leaves()[0]}, b.forfeitScript,
-	)
-	require.NoError(t, err)
-	forfeit, err := psbt.NewFromRawBytes(strings.NewReader(forfeits[0]), true)
-	require.NoError(t, err)
-	witness, err := txutils.GetArkPsbtConditionWitness(forfeit, 0)
-	require.NoError(t, err)
-	require.Equal(t, preimage, witness)
-}
-
 func TestBoardingIntentSpendsOnchainInputAndNeedsNoForfeit(t *testing.T) {
 	b := newBoarding(t)
 	in, err := BuildIntent(

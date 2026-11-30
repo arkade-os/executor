@@ -35,8 +35,7 @@ internal/infrastructure/     implementations of ports, one folder per dependency
 internal/interface/grpc/     gRPC handlers, also served as REST, plus the admin web UI in web/
 pkg/template/                the template engine (artifacts, covenants, ECIES sealing), own go.mod
 templates/                   the default templates, embedded and registered at startup: arkd's,
-                             and a standalone emulator's in emulator/; htlc/ holds VHTLC templates
-                             registered by hand
+                             and a standalone emulator's in emulator/
 test/                        daemon, e2e and scale suites against the regtest stack
 scripts/                     regtest-init.sh
 ```
