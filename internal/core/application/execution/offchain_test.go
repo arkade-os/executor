@@ -31,7 +31,7 @@ func TestRefusal(t *testing.T) {
 		{name: "cancelled rpc", err: status.Error(codes.Canceled, "cancelled")},
 		{name: "ordinary error", err: errors.New("offline")},
 		{name: "cancelled context", err: status.Error(codes.InvalidArgument, "invalid"), cancelled: true},
-		{name: "ineligible", err: fmt.Errorf("%w: broken", template.ErrIneligible), refused: true},
+		{name: "ineligible", err: fmt.Errorf("%w: broken", template.ErrIneligible)},
 		{name: "unaffordable", err: fmt.Errorf("%w: %w: fee 100 exceeds the cap 0", template.ErrIneligible, template.ErrUnaffordable)},
 		{name: "duplicate transaction", err: status.Error(codes.AlreadyExists, "arkd: duplicated offchain tx: txid")},
 		{name: "bad proof", err: arkdRefusal(t, "INVALID_INTENT_PROOF"), refused: true},

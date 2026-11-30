@@ -25,7 +25,7 @@ func (t *Template) Normalize() {
 			t.Outputs[i].Type = ""
 		}
 	}
-	if t.Packets != nil && t.Packets.Unmatched == "reject" {
+	if t.Packets != nil && t.Packets.Unmatched == "drop" {
 		t.Packets.Unmatched = ""
 	}
 	if d := t.Delegation; d != nil {

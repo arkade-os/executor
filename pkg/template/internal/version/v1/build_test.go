@@ -113,8 +113,21 @@ func TestBuildUnmatchedPackets(t *testing.T) {
 		fn := m["inputs"].([]any)[0].(map[string]any)["spend"].(map[string]any)
 		fn["function"], fn["leaf"] = "spend", "spend"
 	}), sourceWith(t, 100_000, packets.Raw(9, []byte{1})))
-	_, err := inst.Build(srcs, model.Fee{Dust: 330})
-	require.ErrorIs(t, err, failure.ErrIneligible, "no packets object and a source packet")
+	act, err := inst.Build(srcs, model.Fee{Dust: 330})
+	require.NoError(t, err, "no packets object and a source packet")
+	_, found := packets.Find(act.Tx.UnsignedTx, 9)
+	require.False(t, found)
+
+	held := coin(t, 50_000, model.Asset{ID: assetID(1), Amount: 7})
+	held.Tx = sourceWith(t, 50_000, packets.Raw(9, []byte{1})).Tx
+	inst, _, srcs = instanceOf(t, twoFunds(t), held, coin(t, 60_000))
+	act, err = inst.Build(srcs, model.Fee{Dust: 330})
+	require.NoError(t, err, "an asset coin carrying an unknown packet")
+	_, found = packets.Find(act.Tx.UnsignedTx, 9)
+	require.False(t, found)
+	ext, err := extension.NewExtensionFromTx(act.Tx.UnsignedTx)
+	require.NoError(t, err)
+	require.NotEmpty(t, ext.GetAssetPacket(), "the asset packet is rebuilt from the coin's assets")
 }
 
 func TestBuildMixedPayment(t *testing.T) {

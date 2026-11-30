@@ -153,11 +153,16 @@ func TestCanonicalKeepsForms(t *testing.T) {
 	c := canonicalOf(t, edited(t, doc, func(m map[string]any) {
 		m["fees"] = map[string]any{"from": "funds", "max": "<x>"}
 		m["delegation"] = schedule(map[string]any{"before_expiry_seconds": 10})
-		m["packets"] = map[string]any{"output_index": 1, "unmatched": "reject"}
+		m["packets"] = map[string]any{"output_index": 1, "unmatched": "drop"}
 	}))
 	require.Contains(t, c, `"max":"<x>"`)
 	require.Contains(t, c, `"before_expiry_seconds":10`)
 	require.NotContains(t, c, "unmatched")
+
+	c = canonicalOf(t, edited(t, doc, func(m map[string]any) {
+		m["packets"] = map[string]any{"output_index": 1, "unmatched": "reject"}
+	}))
+	require.Contains(t, c, `"unmatched":"reject"`)
 
 	claim := fixture(t, "claim.json")
 	rule := func(m map[string]any) map[string]any {

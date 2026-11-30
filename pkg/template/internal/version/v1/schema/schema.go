@@ -136,7 +136,7 @@ type Fees struct {
 // Packets is the extension output and how source packets are handled.
 type Packets struct {
 	OutputIndex *int64   `json:"output_index,omitempty"` // only with indexed outputs
-	Unmatched   string   `json:"unmatched,omitempty"`    // reject (default) or drop
+	Unmatched   string   `json:"unmatched,omitempty"`    // drop (default) or reject
 	Rules       []Rule   `json:"rules,omitempty"`
 	Advertise   []Advert `json:"advertise,omitempty"`
 }

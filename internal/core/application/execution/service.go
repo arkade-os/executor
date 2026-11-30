@@ -479,9 +479,6 @@ func (s *Service) succeed(p *pending) {
 
 func (s *Service) record(delegationID int64, failure error) {
 	d, err := s.delegations.GetDelegation(s.ctx, delegationID)
-	if err == nil && sparesTemplate(d, failure) {
-		return
-	}
 	if failure != nil {
 		s.templateFailures++
 	}
