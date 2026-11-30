@@ -29,6 +29,8 @@ import (
 // ErrBadTx marks a template transaction that does not spend what it was given.
 var ErrBadTx = errors.New("bad template transaction")
 
+const maxArkadeTweakHashes = 16
+
 var (
 	errEmptyTemplateTx       = errors.New("template tx is empty")
 	errLeafNotInTree         = errors.New("selected leaf is not in the registered tree")
@@ -104,6 +106,19 @@ func BuildOffchain(
 	ark, checkpoints, err := offchain.BuildTxs(ins, act.Tx.UnsignedTx.TxOut, unroll)
 	if err != nil {
 		return nil, err
+	}
+	for i, hashes := range act.ArkadeTweakHashes {
+		if len(hashes) == 0 {
+			continue
+		}
+		if len(hashes) > maxArkadeTweakHashes {
+			return nil, fmt.Errorf("%w: input %d has too many Arkade tweaks", ErrBadTx, i)
+		}
+		// This ark-lib predates ArkadeTweakField. Arkd reads it on the Ark transaction input.
+		ark.Inputs[i].Unknowns = append(ark.Inputs[i].Unknowns, &psbt.Unknown{
+			Key:   append([]byte{txutils.ArkPsbtFieldKeyType}, "arkadetweak"...),
+			Value: bytes.Join(hashes, nil),
+		})
 	}
 	for i := range coins {
 		witness, err := txutils.GetArkPsbtConditionWitness(act.Tx, i)

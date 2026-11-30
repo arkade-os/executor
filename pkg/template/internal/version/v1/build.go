@@ -124,6 +124,12 @@ func (i *Instance) BuildCoins(
 	if act.Tx, err = i.packet(tx, sources, spends); err != nil {
 		return nil, err
 	}
+	if t.typ == model.Virtual {
+		act.ArkadeTweakHashes = make([][][]byte, len(sources))
+		for slot := range sources {
+			act.ArkadeTweakHashes[slot] = i.arkadeTweakHashes(slot)
+		}
+	}
 	return act, nil
 }
 

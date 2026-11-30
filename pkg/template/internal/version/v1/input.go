@@ -10,12 +10,15 @@ import (
 
 	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
 	"github.com/arkade-os/arkd/pkg/ark-lib/script"
+	"github.com/arkade-os/emulator/pkg/arkade"
 	"github.com/arkade-os/executor/pkg/template/artifact"
 	"github.com/arkade-os/executor/pkg/template/internal/asm"
 	"github.com/arkade-os/executor/pkg/template/internal/contract"
 	"github.com/arkade-os/executor/pkg/template/internal/failure"
 	"github.com/arkade-os/executor/pkg/template/internal/model"
 	"github.com/arkade-os/executor/pkg/template/internal/version/v1/schema"
+	"github.com/btcsuite/btcd/btcec/v2"
+	"github.com/btcsuite/btcd/btcec/v2/schnorr"
 )
 
 type construction struct {
@@ -321,6 +324,57 @@ func contractErr(err error) error {
 		return fmt.Errorf("%w: %v", failure.ErrInvalidTemplate, err)
 	}
 	return err
+}
+
+func (i *Instance) arkadeTweakHashes(slot int) [][]byte {
+	operator := i.keys.Server
+	if operator == nil {
+		return nil
+	}
+	ct := i.contracts[slot]
+	spent := ct.Covenants[i.tmpl.inputs[slot].function]
+	candidates := map[string][]byte{}
+	for _, covenant := range ct.Covenants {
+		if !bytes.Equal(covenant, spent) {
+			hash := arkade.ArkadeScriptHash(covenant)
+			key := arkade.ComputeArkadeScriptPublicKey(operator, hash)
+			candidates[string(schnorr.SerializePubKey(key))] = hash
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	tree := new(script.TapscriptsVtxoScript)
+	if err := tree.Decode(ct.Tapscripts); err != nil {
+		return nil
+	}
+	plain := schnorr.SerializePubKey(operator)
+	var hashes [][]byte
+	for _, leaf := range tree.ForfeitClosures() {
+		var keys []*btcec.PublicKey
+		switch leaf := leaf.(type) {
+		case *script.MultisigClosure:
+			keys = leaf.PubKeys
+		case *script.CLTVMultisigClosure:
+			keys = leaf.PubKeys
+		case *script.ConditionMultisigClosure:
+			keys = leaf.PubKeys
+		}
+		if slices.ContainsFunc(keys, func(key *btcec.PublicKey) bool {
+			return bytes.Equal(schnorr.SerializePubKey(key), plain)
+		}) {
+			continue
+		}
+		for _, key := range keys {
+			xonly := string(schnorr.SerializePubKey(key))
+			if hash, ok := candidates[xonly]; ok {
+				hashes = append(hashes, hash)
+				delete(candidates, xonly)
+			}
+		}
+	}
+	slices.SortFunc(hashes, bytes.Compare)
+	return hashes
 }
 
 func isCLTV(tok string) bool { return tok == "OP_CHECKLOCKTIMEVERIFY" || tok == "OP_NOP2" }

@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,11 +16,13 @@ import (
 	"github.com/arkade-os/arkd/pkg/ark-lib/asset"
 	"github.com/arkade-os/arkd/pkg/ark-lib/extension"
 	"github.com/arkade-os/arkd/pkg/ark-lib/script"
+	"github.com/arkade-os/emulator/pkg/arkade"
 	"github.com/arkade-os/executor/internal/core/domain/delegation"
 	"github.com/arkade-os/executor/pkg/template"
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcec/v2/schnorr"
 	"github.com/btcsuite/btcd/psbt/v2"
+	"github.com/btcsuite/btcd/txscript/v2"
 	"github.com/btcsuite/btcd/wire/v2"
 	"github.com/stretchr/testify/require"
 )
@@ -41,6 +45,35 @@ func TestBuildOffchainClaimPaysTheReceiverThroughACheckpoint(t *testing.T) {
 	require.Equal(t, int64(10_000), ark.UnsignedTx.TxOut[0].Value)
 	require.Equal(t, c.coin.Outpoint, checkpoint.UnsignedTx.TxIn[0].PreviousOutPoint.String())
 	require.Equal(t, checkpoint.UnsignedTx.TxHash(), ark.UnsignedTx.TxIn[0].PreviousOutPoint.Hash)
+	require.Empty(t, arkadeTweakFields(ark))
+}
+
+func TestBuildOffchainRevealsUnspentOperatorCovenant(t *testing.T) {
+	doc := fixture(t, "vhtlc_claim.json")
+	plain := regexp.MustCompile(`"<SERVER_KEY>",\s*"OP_CHECKSIGVERIFY",\s*`)
+	doc = bytes.ReplaceAll(
+		plain.ReplaceAll(doc, nil),
+		[]byte("<EMULATOR_KEY:"),
+		[]byte("<SIGNER_KEY:"),
+	)
+	c := newClaimFromDocument(t, doc)
+	txs, err := BuildOffchain(
+		c.inst, c.inputs, []delegation.Coin{c.coin}, c.txs, template.Fee{Dust: 330}, c.unroll,
+	)
+	require.NoError(t, err)
+	require.Len(t, txs, 2)
+	refund, err := txscript.NewScriptBuilder().
+		AddOp(arkade.OP_PUSHCURRENTINPUTINDEX).AddOp(txscript.OP_DUP).
+		AddOp(arkade.OP_INSPECTOUTPUTSCRIPTPUBKEY).AddOp(txscript.OP_1).
+		AddOp(txscript.OP_EQUALVERIFY).AddData(c.senderProgram).AddOp(txscript.OP_EQUALVERIFY).
+		AddOp(arkade.OP_INSPECTOUTPUTVALUE).AddOp(arkade.OP_PUSHCURRENTINPUTINDEX).
+		AddOp(arkade.OP_INSPECTINPUTVALUE).AddOp(txscript.OP_GREATERTHANOREQUAL).Script()
+	require.NoError(t, err)
+	ark := decode(t, txs[0])
+	fields := arkadeTweakFields(ark)
+	require.Len(t, fields, 1)
+	require.Equal(t, arkade.ArkadeScriptHash(refund), fields[0].Value)
+	require.Empty(t, arkadeTweakFields(decode(t, txs[1])))
 }
 
 func TestBuildOffchainRefusesCoinNotMatchingItsFundingTx(t *testing.T) {
@@ -147,10 +180,16 @@ type claim struct {
 	txs                        map[string]*wire.MsgTx
 	unroll                     []byte
 	receiver                   string
+	senderProgram              []byte
 	server, emulator, cosigner *btcec.PrivateKey
 }
 
 func newClaim(t *testing.T) claim {
+	t.Helper()
+	return newClaimFromDocument(t, fixture(t, "vhtlc_claim.json"))
+}
+
+func newClaimFromDocument(t *testing.T, doc []byte) claim {
 	t.Helper()
 	keys := make([]*btcec.PrivateKey, 5)
 	for i := range keys {
@@ -176,7 +215,7 @@ func newClaim(t *testing.T) claim {
 		"sender_program":                           schnorr.SerializePubKey(sender.PubKey()),
 		"preimage":                                 preimage,
 	}
-	tmpl, err := template.Parse(fixture(t, "vhtlc_claim.json"), nil)
+	tmpl, err := template.Parse(doc, nil)
 	require.NoError(t, err)
 	inst, err := tmpl.Instantiate(template.Context{
 		Keys: template.Keys{
@@ -213,9 +252,10 @@ func newClaim(t *testing.T) claim {
 			Due:          now,
 			Status:       delegation.Present,
 		},
-		source: source,
-		txs:    map[string]*wire.MsgTx{source.TxHash().String(): source},
-		unroll: unroll,
+		source:        source,
+		txs:           map[string]*wire.MsgTx{source.TxHash().String(): source},
+		unroll:        unroll,
+		senderProgram: variables["sender_program"],
 		receiver: hex.EncodeToString(
 			program,
 		),
@@ -223,6 +263,13 @@ func newClaim(t *testing.T) claim {
 		emulator: emulator,
 		cosigner: cosigner,
 	}
+}
+
+func arkadeTweakFields(tx *psbt.Packet) []*psbt.Unknown {
+	key := append([]byte{0xde}, "arkadetweak"...)
+	return slices.DeleteFunc(slices.Clone(tx.Inputs[0].Unknowns), func(field *psbt.Unknown) bool {
+		return !bytes.Equal(field.Key, key)
+	})
 }
 
 func decode(t *testing.T, tx delegation.Tx) *psbt.Packet {

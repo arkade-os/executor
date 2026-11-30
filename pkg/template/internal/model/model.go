@@ -75,10 +75,11 @@ type Fee struct {
 }
 
 type Action struct {
-	Tx        *psbt.Packet
-	Extension int // output index of the extension, -1 without
-	Fee       uint64
-	Onchain   []int // output indexes of a proof's onchain outputs
+	Tx                *psbt.Packet
+	Extension         int // output index of the extension, -1 without
+	Fee               uint64
+	Onchain           []int      // output indexes of a proof's onchain outputs
+	ArkadeTweakHashes [][][]byte // unspent operator covenant hashes per input of a virtual spend
 }
 
 // TriggerKeys are the daemon keys a trigger may require, compared compressed.
