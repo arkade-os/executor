@@ -112,8 +112,7 @@ type EmulatorInfo struct {
 	SignerPubkey *btcec.PublicKey
 }
 
-// Emulator cosigns what a covenant allows: arkd with its signer key, a standalone emulator with
-// its own, or a router between the two.
+// Emulator cosigns what a covenant allows.
 type Emulator interface {
 	Info(ctx context.Context) (EmulatorInfo, error)
 	// SubmitTx cosigns an offchain transaction and its checkpoints, given base64 psbts.

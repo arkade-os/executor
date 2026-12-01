@@ -29,10 +29,10 @@ import (
 // Client is arkd and its indexer, both served at one URL.
 type Client struct {
 	*Indexer
-	ark     clientlib.Client
-	conn    *grpc.ClientConn
-	service arkv1.ArkServiceClient // client-lib has no call for CosignOnchainTx
-	intents intents
+	ark             clientlib.Client
+	conn            *grpc.ClientConn
+	onchainCosigner arkv1.ArkServiceClient
+	intents         intents
 }
 
 type TransactionStream interface {
@@ -68,7 +68,7 @@ func NewClient(url string) (*Client, error) {
 	}
 	return &Client{
 		Indexer: NewIndexer(idx, ark), ark: ark, conn: conn,
-		service: arkv1.NewArkServiceClient(conn),
+		onchainCosigner: arkv1.NewArkServiceClient(conn),
 	}, nil
 }
 
@@ -159,7 +159,7 @@ func (c *Client) FinalizeTx(ctx context.Context, arkTxid string, checkpoints []s
 }
 
 func (c *Client) CosignOnchainTx(ctx context.Context, tx string) (string, error) {
-	resp, err := c.service.CosignOnchainTx(ctx, &arkv1.CosignOnchainTxRequest{Tx: tx})
+	resp, err := c.onchainCosigner.CosignOnchainTx(ctx, &arkv1.CosignOnchainTxRequest{Tx: tx})
 	if err != nil {
 		return "", err
 	}

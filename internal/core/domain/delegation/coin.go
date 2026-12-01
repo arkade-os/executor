@@ -119,9 +119,8 @@ func (t Tip) Final(locktime arklib.AbsoluteLocktime) bool {
 }
 
 // Owner is the claim that holds a coin: one that can spend it now before one that cannot, then
-// the one due first, a spawned delegation before a public one, and the oldest. due is when a claim
-// may spend the coin and whether it can now.
-func (w Watched) Owner(due func(Claim) (time.Time, bool)) Claim {
+// the one due first, a spawned delegation before a public one, and the oldest.
+func (w Watched) Owner(due func(Claim) (at time.Time, spendable bool)) Claim {
 	return slices.MinFunc(w.Claims, func(a, b Claim) int {
 		aAt, aNow := due(a)
 		bAt, bNow := due(b)

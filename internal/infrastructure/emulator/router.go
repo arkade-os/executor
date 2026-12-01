@@ -18,17 +18,17 @@ import (
 // Router sends a transaction to the standalone emulator when a leaf it spends names that
 // emulator's key tweaked by the arkade script, to arkd otherwise.
 type Router struct {
-	standalone ports.Emulator
-	key        *btcec.PublicKey
-	arkd       ports.Emulator
+	standalone    ports.Emulator
+	standaloneKey *btcec.PublicKey
+	arkd          ports.Emulator
 }
 
-// NewRouter routes between standalone, which signs with key, and arkd.
-func NewRouter(standalone ports.Emulator, key *btcec.PublicKey, arkd ports.Emulator) *Router {
-	return &Router{standalone: standalone, key: key, arkd: arkd}
+func NewRouter(
+	standalone ports.Emulator, standaloneKey *btcec.PublicKey, arkd ports.Emulator,
+) *Router {
+	return &Router{standalone: standalone, standaloneKey: standaloneKey, arkd: arkd}
 }
 
-// Info is the standalone emulator's: arkd's key is its signer key.
 func (r *Router) Info(ctx context.Context) (ports.EmulatorInfo, error) {
 	return r.standalone.Info(ctx)
 }
@@ -83,9 +83,9 @@ func (r *Router) route(tx string) (ports.Emulator, error) {
 		if int(entry.Vin) >= len(ptx.Inputs) {
 			continue
 		}
-		tweaked := schnorr.SerializePubKey(
-			arkade.ComputeArkadeScriptPublicKey(r.key, arkade.ArkadeScriptHash(entry.Script)),
-		)
+		tweaked := schnorr.SerializePubKey(arkade.ComputeArkadeScriptPublicKey(
+			r.standaloneKey, arkade.ArkadeScriptHash(entry.Script),
+		))
 		for _, leaf := range ptx.Inputs[entry.Vin].TaprootLeafScript {
 			if bytes.Contains(leaf.Script, tweaked) {
 				return r.standalone, nil

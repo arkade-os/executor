@@ -132,7 +132,6 @@ func WithDelegationExpiry(min, interval, pruneAfter time.Duration) func(*config.
 	}
 }
 
-// WithoutEmulator leaves arkd alone to emulate, as a daemon with no emulator URL does.
 func WithoutEmulator(c *config.Config) { c.Emulator = nil }
 
 func WithVtxosDelay(d time.Duration) func(*config.Config) {
@@ -191,8 +190,6 @@ func EnforcePayTo(t *testing.T, program []byte) []byte {
 	return s
 }
 
-// EmulatedByArkd is doc with every <EMULATOR_KEY:fn> its leaves name replaced by <OPERATOR_KEY:fn>,
-// the key arkd's signer emulates with.
 func EmulatedByArkd(doc []byte) []byte {
 	return bytes.ReplaceAll(doc, []byte("<EMULATOR_KEY:"), []byte("<OPERATOR_KEY:"))
 }
