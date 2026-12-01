@@ -18,6 +18,8 @@ import (
 	"github.com/arkade-os/executor/pkg/template/internal/version/v1/schema"
 )
 
+const maxArkadeTweaks = 16
+
 type construction struct {
 	def     *artifact.Definition
 	args    map[string]byteTemplate // flattened constructor name → binding
@@ -212,6 +214,12 @@ func (c *compiler) spend(in *input, s *schema.Spend) error {
 	in.function, in.leaf = f.Name, l.Name
 	in.selected, in.selectedLeaf = f, l
 	in.unspentCovenants = unspentCovenants(in.contract.def, f.Name)
+	if n := len(in.unspentCovenants); n > maxArkadeTweaks {
+		return fmt.Errorf(
+			"%w: %d covenants tweak arkd's key besides %q, a spend reveals at most %d",
+			failure.ErrUnsupported, n, f.Name, maxArkadeTweaks,
+		)
+	}
 	var want []artifact.Field
 	if f.Arkade != nil {
 		var err error

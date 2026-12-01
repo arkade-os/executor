@@ -22,7 +22,8 @@ spent leaves name.
   compiler emits. arkd broadcasts the onchain transactions it cosigns, and cosigns only the
   collaborative leaves of a confirmed output, not an exit (`OP_CHECKSEQUENCEVERIFY`) leaf. A
   contract with several covenants reveals the hashes of those a spend does not run in each input's
-  `ArkadeTweakField`, so that arkd accepts its whole taptree.
+  `ArkadeTweakField`, so that arkd accepts its whole taptree. The field holds 16 hashes: a template
+  spending a contract with more covenants than that besides the one it runs is refused.
 - `<EMULATOR_KEY:fn>` is the key of a standalone [emulator](https://github.com/arkade-os/emulator)
   tweaked the same way, available when `EXECUTOR_EMULATOR_URL` is set. arkd settles a leaf only
   when it names its signer key, so a virtual or proof leaf names `<OPERATOR_KEY>` next to it, as the
