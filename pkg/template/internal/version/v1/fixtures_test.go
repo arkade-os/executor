@@ -127,34 +127,34 @@ func TestRenewalAddress(t *testing.T) {
 	fixtures := []struct {
 		name     string
 		template *Template
-		renewKey *btcec.PublicKey
 		params   renewalParams
+		pkScript func(*testing.T, model.Keys, renewalParams) []byte
 	}{
 		{
 			name: "standalone emulator", template: parseFixture(t, "renew.json"),
-			renewKey: keys.Emulator, params: defaultParams(t),
+			params: defaultParams(t), pkScript: masterPkScript,
 		},
 		{
 			name: "standalone emulator, exit in blocks", template: parseFixture(t, "renew.json"),
-			renewKey: keys.Emulator,
 			params: renewalParams{
 				owner:  testKey(t, 5),
 				exit:   arklib.RelativeLocktime{Type: arklib.LocktimeTypeBlock, Value: 144},
 				window: 86_400,
 			},
+			pkScript: masterPkScript,
 		},
 		{
 			name: "standalone emulator, widest fee", template: parseFixture(t, "renew.json"),
-			renewKey: keys.Emulator,
 			params: renewalParams{
 				owner:  testKey(t, 6),
 				exit:   arklib.RelativeLocktime{Type: arklib.LocktimeTypeSecond, Value: 1024},
 				window: 1, maxFee: 1_000_000,
 			},
+			pkScript: masterPkScript,
 		},
 		{
-			name: "arkd's tweaked key alone", template: arkdRenewal(t), renewKey: keys.Operator,
-			params: defaultParams(t),
+			name: "arkd's tweaked key alone", template: arkdRenewal(t),
+			params: defaultParams(t), pkScript: arkdRenewalPkScript,
 		},
 	}
 	for _, f := range fixtures {
@@ -163,15 +163,7 @@ func TestRenewalAddress(t *testing.T) {
 				model.Context{Keys: keys, Variables: f.params.vars(t)},
 			)
 			require.NoError(t, err)
-			cov := masterCovenant(t, f.params.window, f.params.maxFee)
-			tweaked := arkade.ComputeArkadeScriptPublicKey(
-				f.renewKey, arkade.ArkadeScriptHash(cov),
-			)
-			renew := []*btcec.PublicKey{keys.Operator, tweaked}
-			if f.renewKey.IsEqual(keys.Operator) {
-				renew = []*btcec.PublicKey{tweaked}
-			}
-			require.Equal(t, renewalPkScript(t, keys, f.params, renew), inst.PkScript(0))
+			require.Equal(t, f.pkScript(t, keys, f.params), inst.PkScript(0))
 		})
 	}
 }
@@ -685,6 +677,13 @@ func masterPkScript(t *testing.T, keys model.Keys, p renewalParams) []byte {
 	return renewalPkScript(t, keys, p, []*btcec.PublicKey{keys.Operator, tweaked})
 }
 
+func arkdRenewalPkScript(t *testing.T, keys model.Keys, p renewalParams) []byte {
+	t.Helper()
+	cov := masterCovenant(t, p.window, p.maxFee)
+	tweaked := arkade.ComputeArkadeScriptPublicKey(keys.Operator, arkade.ArkadeScriptHash(cov))
+	return renewalPkScript(t, keys, p, []*btcec.PublicKey{tweaked})
+}
+
 func renewalPkScript(
 	t *testing.T, keys model.Keys, p renewalParams, renew []*btcec.PublicKey,
 ) []byte {
@@ -715,18 +714,16 @@ func arkdRenewal(t *testing.T) *Template {
 
 func artifacts(t testing.TB) map[string][]byte {
 	t.Helper()
-	paths, err := filepath.Glob(filepath.Join("..", "..", "..", "testdata", "artifacts", "*.json"))
-	require.NoError(t, err)
-	defaults, err := filepath.Glob(
-		filepath.Join("..", "..", "..", "..", "..", "templates", "emulator", "artifacts", "*.json"),
-	)
-	require.NoError(t, err)
-	paths = append(paths, defaults...)
-	arkd, err := filepath.Glob(
-		filepath.Join("..", "..", "..", "..", "..", "templates", "artifacts", "*.json"),
-	)
-	require.NoError(t, err)
-	paths = append(paths, arkd...)
+	var paths []string
+	for _, dir := range []string{
+		filepath.Join("..", "..", "..", "testdata"),
+		filepath.Join("..", "..", "..", "..", "..", "templates", "emulator"),
+		filepath.Join("..", "..", "..", "..", "..", "templates"),
+	} {
+		found, err := filepath.Glob(filepath.Join(dir, "artifacts", "*.json"))
+		require.NoError(t, err)
+		paths = append(paths, found...)
+	}
 	docs := map[string][]byte{}
 	for _, p := range paths {
 		doc, err := os.ReadFile(p)

@@ -29,44 +29,43 @@ func TestSubmitTx(t *testing.T) {
 	checkpoint := spend(t, wire.OutPoint{Index: 7}, leaf, nil)
 	arkTx := spend(t, wire.OutPoint{Hash: checkpoint.UnsignedTx.TxHash()}, leaf, covenant)
 	foreign := spend(t, wire.OutPoint{Index: 8}, leaf, nil)
+	signedTx := sign(t, arkTx, signer, tweaked)
+	signedCheckpoint := sign(t, checkpoint, signer, tweaked)
+	signedForeign := sign(t, foreign, signer, tweaked)
+	forged, moved := decode(t, encode(t, checkpoint)), decode(t, signedForeign)
+	forged.Inputs[0].TaprootScriptSpendSig = moved.Inputs[0].TaprootScriptSpendSig
 
 	fixtures := []struct {
-		name           string
-		tx, checkpoint *psbt.Packet
-		txKeys, cpKeys []*btcec.PrivateKey
-		refused        string
+		name, signedTx, signedCheckpoint, refused string
 	}{
 		{
-			name: "both of arkd's keys sign both transactions", tx: arkTx, checkpoint: checkpoint,
-			txKeys: []*btcec.PrivateKey{signer, tweaked},
-			cpKeys: []*btcec.PrivateKey{signer, tweaked},
+			name: "both of arkd's keys sign both transactions", signedTx: signedTx,
+			signedCheckpoint: signedCheckpoint,
 		},
 		{
-			name: "the checkpoint misses the tweaked key", tx: arkTx, checkpoint: checkpoint,
-			txKeys: []*btcec.PrivateKey{signer, tweaked}, cpKeys: []*btcec.PrivateKey{signer},
-			refused: "missing signature",
+			name: "the checkpoint misses the tweaked key", signedTx: signedTx,
+			signedCheckpoint: sign(t, checkpoint, signer), refused: "missing signature",
 		},
 		{
-			name: "the ark tx is unsigned", tx: arkTx, checkpoint: checkpoint,
-			cpKeys: []*btcec.PrivateKey{signer, tweaked}, refused: "no tapscript signatures",
+			name: "the ark tx is unsigned", signedTx: encode(t, arkTx),
+			signedCheckpoint: signedCheckpoint, refused: "no tapscript signatures",
 		},
 		{
-			name: "another key signs", tx: arkTx, checkpoint: checkpoint,
-			txKeys: []*btcec.PrivateKey{signer, tweaked}, cpKeys: []*btcec.PrivateKey{other},
-			refused: "missing signature",
+			name: "another key signs", signedTx: signedTx,
+			signedCheckpoint: sign(t, checkpoint, other), refused: "missing signature",
 		},
 		{
-			name: "another checkpoint is signed", tx: arkTx, checkpoint: foreign,
-			txKeys: []*btcec.PrivateKey{signer, tweaked},
-			cpKeys: []*btcec.PrivateKey{signer, tweaked}, refused: "is not among the signed ones",
+			name: "another checkpoint is signed", signedTx: signedTx,
+			signedCheckpoint: signedForeign, refused: "is not among the signed ones",
+		},
+		{
+			name: "a signature over another transaction", signedTx: signedTx,
+			signedCheckpoint: encode(t, forged), refused: "invalid sig",
 		},
 	}
 	for _, f := range fixtures {
 		t.Run(f.name, func(t *testing.T) {
-			ark := &cosigner{
-				signedTx:          sign(t, f.tx, f.txKeys...),
-				signedCheckpoints: []string{sign(t, f.checkpoint, f.cpKeys...)},
-			}
+			ark := &cosigner{signedTx: f.signedTx, signedCheckpoints: []string{f.signedCheckpoint}}
 			_, _, err := NewEmulator(ark).SubmitTx(
 				t.Context(), encode(t, arkTx), []string{encode(t, checkpoint)},
 			)
@@ -79,24 +78,6 @@ func TestSubmitTx(t *testing.T) {
 			require.False(t, ark.finalized, "nothing is finalized on signatures not verified")
 		})
 	}
-
-	t.Run("a signature over another transaction", func(t *testing.T) {
-		forged := sign(t, foreign, signer, tweaked)
-		moved, err := psbt.NewFromRawBytes(strings.NewReader(forged), true)
-		require.NoError(t, err)
-		signed, err := psbt.NewFromRawBytes(strings.NewReader(encode(t, checkpoint)), true)
-		require.NoError(t, err)
-		signed.Inputs[0].TaprootScriptSpendSig = moved.Inputs[0].TaprootScriptSpendSig
-		ark := &cosigner{
-			signedTx:          sign(t, arkTx, signer, tweaked),
-			signedCheckpoints: []string{encode(t, signed)},
-		}
-		_, _, err = NewEmulator(ark).SubmitTx(
-			t.Context(), encode(t, arkTx), []string{encode(t, checkpoint)},
-		)
-		require.ErrorContains(t, err, "invalid sig")
-		require.False(t, ark.finalized)
-	})
 }
 
 func TestSubmitOnchainTx(t *testing.T) {
@@ -120,8 +101,7 @@ func TestSubmitOnchainTx(t *testing.T) {
 	require.Empty(t, signed)
 	require.True(t, broadcast, "arkd broadcasts what it cosigns")
 
-	cosigned, err := psbt.NewFromRawBytes(strings.NewReader(ark.tx), true)
-	require.NoError(t, err)
+	cosigned := decode(t, ark.tx)
 	require.Equal(t, tx.TxHash(), cosigned.UnsignedTx.TxHash())
 	prevoutTxs, err := txutils.GetArkPsbtFields(cosigned, 0, arkade.PrevoutTxField)
 	require.NoError(t, err)
@@ -187,8 +167,7 @@ func spend(t *testing.T, prevout wire.OutPoint, leaf, covenant []byte) *psbt.Pac
 
 func sign(t *testing.T, tx *psbt.Packet, keys ...*btcec.PrivateKey) string {
 	t.Helper()
-	ptx, err := psbt.NewFromRawBytes(strings.NewReader(encode(t, tx)), true)
-	require.NoError(t, err)
+	ptx := decode(t, encode(t, tx))
 	fetcher, err := txutils.GetPrevOutputFetcher(ptx)
 	require.NoError(t, err)
 	hashes := txscript.NewTxSigHashes(ptx.UnsignedTx, fetcher)
@@ -203,6 +182,13 @@ func encode(t *testing.T, tx *psbt.Packet) string {
 	encoded, err := tx.B64Encode()
 	require.NoError(t, err)
 	return encoded
+}
+
+func decode(t *testing.T, raw string) *psbt.Packet {
+	t.Helper()
+	ptx, err := psbt.NewFromRawBytes(strings.NewReader(raw), true)
+	require.NoError(t, err)
+	return ptx
 }
 
 func testKey(scalar uint32) *btcec.PrivateKey {

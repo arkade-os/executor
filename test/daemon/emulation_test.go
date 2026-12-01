@@ -23,13 +23,13 @@ func TestBothEmulatorsServeOneDaemon(t *testing.T) {
 		t, len(templates.Artifacts)+len(templates.EmulatorArtifacts),
 		tableRows(t, d, "artifacts"),
 	)
-	old := renewalDelegation(
+	standalone := renewalDelegation(
 		t, d, registerDoc(t, d, templates.EmulatorTemplates["renew.json"]), 1024, 1000,
 	)
 	signerOnly := renewalDelegation(
 		t, d, registerDoc(t, d, templates.Templates["renew.json"]), 1024, 1000,
 	)
-	require.Len(t, renewKeys(t, old), 2, "arkd's key next to the emulator's tweaked key")
+	require.Len(t, renewKeys(t, standalone), 2, "arkd's key next to the emulator's tweaked key")
 	require.Len(t, renewKeys(t, signerOnly), 1, "arkd's tweaked key alone")
 	require.False(t, renewKeys(t, signerOnly)[0].IsEqual(d.Operator))
 
@@ -39,15 +39,15 @@ func TestBothEmulatorsServeOneDaemon(t *testing.T) {
 	require.Zero(t, d.Emu.Intents, "arkd signs the leaf naming its tweaked key")
 	require.Zero(t, d.Emu.Finalizations)
 
-	d.Arkd.FundAged(old.Inputs[0].Script, 10_000, time.Hour, expiry)
-	waitAttempts(t, d, old.ID, 1, "succeeded")
+	d.Arkd.FundAged(standalone.Inputs[0].Script, 10_000, time.Hour, expiry)
+	waitAttempts(t, d, standalone.ID, 1, "succeeded")
 	require.Equal(t, 1, d.Emu.Intents, "the emulator signs the leaf naming its tweaked key")
 	require.Equal(t, 1, d.Emu.Finalizations)
 }
 
 func TestArkdFinalizesTheOffchainSpendOfItsTweakedKey(t *testing.T) {
 	d := Start(t, WithSealingKey)
-	templateID := registerDoc(t, d, signerKeyed(fixture(t, "vhtlc_claim.json")))
+	templateID := registerDoc(t, d, EmulatedByArkd(fixture(t, "vhtlc_claim.json")))
 	w := registerDelegationWith(t, d, templateID, newSwap(t, d, templateID).variables)
 
 	outpoint := d.Arkd.Fund(w.Inputs[0].Script, 10_000, time.Now().Add(time.Hour))
@@ -68,7 +68,7 @@ func TestArkdBroadcastsTheOnchainSpendOfItsTweakedKey(t *testing.T) {
 	d := Start(t)
 	doc, err := os.ReadFile("../../internal/core/domain/execution/testdata/onchain_arkade.json")
 	require.NoError(t, err)
-	templateID := registerDoc(t, d, signerKeyed(doc))
+	templateID := registerDoc(t, d, EmulatedByArkd(doc))
 	w := registerDelegationWith(t, d, templateID, nil)
 
 	outpoint := d.Chain.Fund(w.Inputs[0].Script, 10_000)
@@ -107,9 +107,7 @@ func TestWithoutAnEmulatorOnlyArkdsTemplatesAreServed(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, code, string(body))
 	require.Contains(t, string(body), "missing emulator key")
 
-	w := renewalDelegation(
-		t, d, registerDoc(t, d, templates.Templates["renew.json"]), 1024, 1000,
-	)
+	w := renewalDelegation(t, d, registerDoc(t, d, templates.Templates["renew.json"]), 1024, 1000)
 	d.Arkd.FundAged(w.Inputs[0].Script, 10_000, time.Hour, time.Now().Add(500*time.Second))
 	waitAttempts(t, d, w.ID, 1, "succeeded")
 }
@@ -126,10 +124,6 @@ func TestStandaloneEmulatorSigningWithTheSignerKeyIsRefused(t *testing.T) {
 
 	_, err := config.NewDaemon(t.Context(), cfg)
 	require.ErrorContains(t, err, "signs with arkd's signer key")
-}
-
-func signerKeyed(doc []byte) []byte {
-	return bytes.ReplaceAll(doc, []byte("<EMULATOR_KEY:"), []byte("<OPERATOR_KEY:"))
 }
 
 func renewKeys(t *testing.T, w delegation) []*btcec.PublicKey {

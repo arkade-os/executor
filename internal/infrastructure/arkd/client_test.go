@@ -4,9 +4,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 )
 
-func TestDial(t *testing.T) {
+func TestGrpcTarget(t *testing.T) {
 	fixtures := []struct {
 		name, url, target string
 	}{
@@ -19,7 +20,8 @@ func TestDial(t *testing.T) {
 	}
 	for _, f := range fixtures {
 		t.Run(f.name, func(t *testing.T) {
-			conn, err := dial(f.url)
+			target, creds := grpcTarget(f.url)
+			conn, err := grpc.NewClient(target, grpc.WithTransportCredentials(creds))
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = conn.Close() })
 			require.Equal(t, f.target, conn.Target())

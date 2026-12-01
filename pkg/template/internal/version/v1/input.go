@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
@@ -343,7 +344,7 @@ func checkClosure(
 	l := f.FindLeaf(in.leaf)
 	emulated := slices.ContainsFunc(l.Asm, func(tok string) bool {
 		return asm.Tweaked(tok, asm.EmulatorKey) || asm.Tweaked(tok, asm.OperatorKey) ||
-			asm.Tweaked(tok, "TWEAK")
+			strings.HasPrefix(tok, "<TWEAK:")
 	})
 	cltv := typ != model.Onchain && slices.ContainsFunc(l.Asm, isCLTV)
 	if !emulated && !cltv {
@@ -395,11 +396,8 @@ func unspentCovenants(def *artifact.Definition, spent string) []string {
 	for _, f := range def.Functions {
 		for _, l := range f.Leaves {
 			for _, tok := range l.Asm {
-				if !asm.Tweaked(tok, asm.OperatorKey) {
-					continue
-				}
-				fn := tok[len("<"+asm.OperatorKey+":") : len(tok)-1]
-				if fn != spent && !slices.Contains(names, fn) {
+				fn, ok := asm.TweakedBy(tok, asm.OperatorKey)
+				if ok && fn != spent && !slices.Contains(names, fn) {
 					names = append(names, fn)
 				}
 			}

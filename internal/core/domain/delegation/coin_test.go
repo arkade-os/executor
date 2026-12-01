@@ -32,24 +32,35 @@ func TestOwner(t *testing.T) {
 		{
 			name: "oldest spawned", want: 6,
 			claims: []Claim{
-				{DelegationID: 7, Spawned: true}, {DelegationID: 6, Spawned: true}, {DelegationID: 1},
+				{DelegationID: 7, Spawned: true}, {DelegationID: 6, Spawned: true},
+				{DelegationID: 1},
 			},
+		},
+		{
+			name: "order does not matter", want: 8,
+			claims: []Claim{{DelegationID: 8, Spawned: true}, {DelegationID: 1}},
+		},
+		{
+			name: "spawned younger public", want: 3,
+			claims: []Claim{{DelegationID: 2}, {DelegationID: 3, Spawned: true}, {DelegationID: 1}},
 		},
 		{
 			name: "a claim registered after the refund", claims: []Claim{refund, claim}, want: 5,
 			dueLater: map[int64]time.Time{3: locktime}, unspendable: []int64{3},
 		},
 		{
-			name: "a claim due before the refund's locktime", claims: []Claim{refund, claim}, want: 5,
-			dueLater: map[int64]time.Time{3: locktime},
+			name: "a claim due before the refund's locktime", want: 5,
+			claims: []Claim{refund, claim}, dueLater: map[int64]time.Time{3: locktime},
 		},
 		{
-			name: "past the locktime, a claim retrying later", claims: []Claim{refund, claim}, want: 3,
+			name: "past the locktime, a claim retrying later", want: 3,
+			claims:   []Claim{refund, claim},
 			dueLater: map[int64]time.Time{3: locktime, 5: locktime.Add(time.Second)},
 		},
 		{
 			name: "a claim that never can", claims: []Claim{refund, claim}, want: 3,
-			dueLater: map[int64]time.Time{3: locktime, 5: locktime.Add(time.Hour)}, unspendable: []int64{3, 5},
+			dueLater:    map[int64]time.Time{3: locktime, 5: locktime.Add(time.Hour)},
+			unspendable: []int64{3, 5},
 		},
 		{
 			name: "due first over spawned", want: 2,
@@ -71,8 +82,8 @@ func TestOwner(t *testing.T) {
 }
 
 func TestFinal(t *testing.T) {
-	mtp := time.Unix(1_800_000_000, 0)
-	tip := Tip{Height: 110, MedianTime: mtp}
+	mtp := arklib.AbsoluteLocktime(1_800_000_000)
+	tip := Tip{Height: 110, MedianTime: time.Unix(int64(mtp), 0)}
 	for _, tc := range []struct {
 		name     string
 		locktime arklib.AbsoluteLocktime
@@ -81,9 +92,9 @@ func TestFinal(t *testing.T) {
 		{name: "none", locktime: 0, want: true},
 		{name: "the tip's height", locktime: 110, want: true},
 		{name: "the next block's height", locktime: 111},
-		{name: "a time before the median", locktime: arklib.AbsoluteLocktime(mtp.Unix() - 1), want: true},
-		{name: "the median time", locktime: arklib.AbsoluteLocktime(mtp.Unix())},
-		{name: "a time after the median", locktime: arklib.AbsoluteLocktime(mtp.Unix() + 1)},
+		{name: "a time before the median", locktime: mtp - 1, want: true},
+		{name: "the median time", locktime: mtp},
+		{name: "a time after the median", locktime: mtp + 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			require.Equal(t, tc.want, tip.Final(tc.locktime))

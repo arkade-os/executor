@@ -13,8 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const emulatorURL = "localhost:7073"
-
 func TestStandaloneEmulatorSignsAnIntent(t *testing.T) {
 	d := start(t, withStandaloneEmulator)
 	w := registerDelegation(
@@ -25,7 +23,9 @@ func TestStandaloneEmulatorSignsAnIntent(t *testing.T) {
 }
 
 func TestStandaloneEmulatorSignsAnOffchainTx(t *testing.T) {
-	doc, err := os.ReadFile(filepath.Join("..", "..", "pkg", "template", "testdata", "vhtlc_claim.json"))
+	doc, err := os.ReadFile(
+		filepath.Join("..", "..", "pkg", "template", "testdata", "vhtlc_claim.json"),
+	)
 	require.NoError(t, err)
 	paid, _ := swapClaim(t, start(t, withStandaloneEmulator), doc)
 	require.EqualValues(t, 10_000, paid.Amount)

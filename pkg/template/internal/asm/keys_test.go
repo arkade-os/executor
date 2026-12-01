@@ -25,3 +25,25 @@ func TestServiceKey(t *testing.T) {
 		})
 	}
 }
+
+func TestTweakedBy(t *testing.T) {
+	for _, f := range []struct {
+		name, tok, key, want string
+		ok                   bool
+	}{
+		{"operator key tweaked", "<OPERATOR_KEY:renew>", OperatorKey, "renew", true},
+		{"emulator key tweaked", "<EMULATOR_KEY:claim>", EmulatorKey, "claim", true},
+		{"no function", "<OPERATOR_KEY:>", OperatorKey, "", true},
+		{"another key", "<EMULATOR_KEY:renew>", OperatorKey, "", false},
+		{"plain key", "<OPERATOR_KEY>", OperatorKey, "", false},
+		{"former name", "<SERVER_KEY:renew>", OperatorKey, "", false},
+		{"unclosed", "<OPERATOR_KEY:renew", OperatorKey, "", false},
+		{"not a placeholder", "OPERATOR_KEY:renew", OperatorKey, "", false},
+	} {
+		t.Run(f.name, func(t *testing.T) {
+			fn, ok := TweakedBy(f.tok, f.key)
+			require.Equal(t, f.ok, ok)
+			require.Equal(t, f.want, fn)
+		})
+	}
+}

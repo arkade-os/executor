@@ -31,7 +31,7 @@ type Client struct {
 	*Indexer
 	ark     clientlib.Client
 	conn    *grpc.ClientConn
-	onchain arkv1.ArkServiceClient // client-lib has no call for CosignOnchainTx
+	service arkv1.ArkServiceClient // client-lib has no call for CosignOnchainTx
 	intents intents
 }
 
@@ -59,7 +59,8 @@ func NewClient(url string) (*Client, error) {
 		ark.Close()
 		return nil, fmt.Errorf("connect to the indexer: %w", err)
 	}
-	conn, err := dial(url)
+	target, creds := grpcTarget(url)
+	conn, err := grpc.NewClient(target, grpc.WithTransportCredentials(creds))
 	if err != nil {
 		idx.Close()
 		ark.Close()
@@ -67,7 +68,7 @@ func NewClient(url string) (*Client, error) {
 	}
 	return &Client{
 		Indexer: NewIndexer(idx, ark), ark: ark, conn: conn,
-		onchain: arkv1.NewArkServiceClient(conn),
+		service: arkv1.NewArkServiceClient(conn),
 	}, nil
 }
 
@@ -158,7 +159,7 @@ func (c *Client) FinalizeTx(ctx context.Context, arkTxid string, checkpoints []s
 }
 
 func (c *Client) CosignOnchainTx(ctx context.Context, tx string) (string, error) {
-	resp, err := c.onchain.CosignOnchainTx(ctx, &arkv1.CosignOnchainTxRequest{Tx: tx})
+	resp, err := c.service.CosignOnchainTx(ctx, &arkv1.CosignOnchainTxRequest{Tx: tx})
 	if err != nil {
 		return "", err
 	}
@@ -244,7 +245,7 @@ func (c *Client) Close() {
 	_ = c.conn.Close()
 }
 
-func dial(url string) (*grpc.ClientConn, error) {
+func grpcTarget(url string) (string, credentials.TransportCredentials) {
 	creds, port := insecure.NewCredentials(), "80"
 	if strings.HasPrefix(url, "https://") {
 		creds, port = credentials.NewTLS(nil), "443"
@@ -253,7 +254,7 @@ func dial(url string) (*grpc.ClientConn, error) {
 	if _, _, err := net.SplitHostPort(target); err != nil {
 		target = net.JoinHostPort(strings.Trim(target, "[]"), port)
 	}
-	return grpc.NewClient(target, grpc.WithTransportCredentials(creds))
+	return target, creds
 }
 
 // toOutput reads a vtxo as an output: a swept or unrolled one is gone too, and what spent it is the

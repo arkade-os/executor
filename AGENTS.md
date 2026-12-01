@@ -3,18 +3,19 @@
 executord renews Arkade VTXOs and boards bitcoin while their owner is offline. A wallet registers
 a delegation on the addresses of its template inputs; every spend is co-signed only if it satisfies
 the template's covenant, by arkd's signer for a leaf naming `<OPERATOR_KEY:fn>` or by a standalone
-[emulator](https://github.com/arkade-os/emulator) for a leaf naming `<EMULATOR_KEY:fn>`. Both run
-in one daemon behind `ports.Emulator`, a router choosing by the leaf a transaction spends: keep
-the application free of branches on which one signs. The default templates (`renew`, `board` for
-non-interactive boarding, and the VHTLC claim stream `claim`) are registered at startup, from
-[`templates/`](templates) for arkd and from [`templates/emulator/`](templates/emulator) when
-`EXECUTOR_EMULATOR_URL` is set. An onchain template is registered by its document like any other:
-the daemon watches its input addresses, and arkd cosigns and broadcasts the spend or the standalone
-emulator cosigns it and the daemon broadcasts. Port 7080 is the public API, 7081 the admin API and
-UI: keep it private. Treat signing, forfeit, sweep and fee code as code that moves money. When your
-Ark knowledge disagrees with the repo, trust the code but if you think the code is buggy and
-conflicts with repo intentions then ask a human. For terms like VTXO, batch, intent, forfeit or
-boarding, see the [Arkade glossary](https://docs.arkadeos.com/learn/glossary).
+[emulator](https://github.com/arkade-os/emulator) for a leaf naming `<EMULATOR_KEY:fn>`. One daemon
+serves both behind `ports.Emulator`, a router choosing by the leaf a transaction spends: keep the
+application free of branches on which one signs. The default templates are registered at startup:
+`renew` and `board` (non-interactive boarding) from [`templates/`](templates) for arkd and, when
+`EXECUTOR_EMULATOR_URL` is set, those in [`templates/emulator/`](templates/emulator) for the
+standalone emulator, the VHTLC claim stream `claim` among them. An onchain template is registered
+by its document like any other: the daemon watches its input addresses, and arkd cosigns and
+broadcasts the spend or the standalone emulator cosigns it and the daemon broadcasts. Port 7080 is
+the public API, 7081 the admin API and UI: keep it private. Treat signing, forfeit, sweep and fee
+code as code that moves money. When your Ark knowledge disagrees with the repo, trust the code but
+if you think the code is buggy and conflicts with repo intentions then ask a human. For terms like
+VTXO, batch, intent, forfeit or boarding, see the
+[Arkade glossary](https://docs.arkadeos.com/learn/glossary).
 
 ## Repository layout
 

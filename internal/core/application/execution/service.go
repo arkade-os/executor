@@ -36,8 +36,9 @@ const (
 var (
 	errNotSelected = errors.New("not selected by a batch within the intent timeout")
 	errNotLanded   = errors.New("its batch did not spend the coins")
-	never          = time.Unix(1<<40, 0)
 )
+
+var never = time.Unix(1<<40, 0)
 
 type Limits struct {
 	OffchainConcurrency int
@@ -328,7 +329,7 @@ func (s *Service) handle(ev any, now time.Time) {
 			},
 		)
 	case delegation.Delegation:
-		s.follow(ev)
+		s.follow(ev, now)
 	case tick:
 		for _, p := range s.pending {
 			if !p.landBy.IsZero() && !p.landBy.After(now) {
@@ -737,7 +738,7 @@ func (s *Service) await(p *pending) error {
 
 // follow watches or forgets the scripts of a changed delegation and gives their coins to their
 // owners.
-func (s *Service) follow(d delegation.Delegation) {
+func (s *Service) follow(d delegation.Delegation, now time.Time) {
 	active := d.Status == delegation.StatusActive
 	if active {
 		if err := s.coins.ClearDelegationBackoff(s.ctx, d.ID); err != nil && s.ctx.Err() == nil {
@@ -747,7 +748,7 @@ func (s *Service) follow(d delegation.Delegation) {
 	if !active {
 		s.withdraw(d.ID)
 	}
-	watched, err := s.moveScripts(inputScripts(d.Inputs), time.Now(), delegation.Attempt{})
+	watched, err := s.moveScripts(inputScripts(d.Inputs), now, delegation.Attempt{})
 	if err != nil {
 		if s.ctx.Err() == nil {
 			log.WithError(err).WithField("id", d.ID).Error("follow delegation")
@@ -818,16 +819,6 @@ func (s *Service) rehome(scripts []string) error {
 	return err
 }
 
-func (s *Service) moveScripts(
-	scripts []string, now time.Time, failed delegation.Attempt,
-) ([]delegation.Watched, error) {
-	watched, err := s.coins.Watched(s.ctx, scripts)
-	if err != nil {
-		return nil, err
-	}
-	return watched, s.move(watched, now, failed)
-}
-
 func (s *Service) yield(a delegation.Attempt, now time.Time) {
 	d, err := s.delegations.GetDelegation(s.ctx, a.DelegationID)
 	if err == nil {
@@ -836,6 +827,16 @@ func (s *Service) yield(a delegation.Attempt, now time.Time) {
 	if err != nil && s.ctx.Err() == nil {
 		log.WithError(err).WithField("delegation", a.DelegationID).Error("yield coins")
 	}
+}
+
+func (s *Service) moveScripts(
+	scripts []string, now time.Time, failed delegation.Attempt,
+) ([]delegation.Watched, error) {
+	watched, err := s.coins.Watched(s.ctx, scripts)
+	if err != nil {
+		return nil, err
+	}
+	return watched, s.move(watched, now, failed)
 }
 
 func (s *Service) move(
@@ -849,7 +850,7 @@ func (s *Service) move(
 			if o.DelegationID == c.DelegationID && o.Input == c.Input {
 				continue
 			}
-			c.DelegationID, c.Input = o.DelegationID, o.Input
+			c = heldBy(c, o)
 			c.Due = s.due(c, now)
 			moved = append(moved, c)
 		}
@@ -858,8 +859,9 @@ func (s *Service) move(
 		return err
 	}
 	for _, c := range moved {
-		log.WithFields(log.Fields{"outpoint": c.Outpoint, "delegation": c.DelegationID}).
-			WithField("due", c.Due).Debug("coin moved")
+		log.WithFields(log.Fields{
+			"outpoint": c.Outpoint, "delegation": c.DelegationID, "due": c.Due,
+		}).Debug("coin moved")
 	}
 	return nil
 }
@@ -880,8 +882,7 @@ func (s *Service) ownerOf(
 			if inst == nil {
 				return never, false
 			}
-			c.DelegationID, c.Input = cl.DelegationID, cl.Input
-			due := dueAt(inst.Template, c, now)
+			due := dueAt(inst.Template, heldBy(c, cl), now)
 			if retry := now.Add(s.limits.RetryDelay); cl.DelegationID == failed.DelegationID &&
 				slices.Contains(failed.Coins, c.Outpoint) && retry.After(due) {
 				due = retry

@@ -120,7 +120,7 @@ assert "<html" in expect(7081, "/", 200), "The admin port does not serve the UI"
 info = json.loads(expect(7080, "/v1/info", 200))
 assert info["network"] == "regtest" and info["batchCosignerPubkey"], info
 templates = json.loads(expect(7080, "/v1/templates", 200))["templates"]
-assert len(templates) == 3, f"Want the 3 default templates, got {len(templates)}"
+assert len(templates) == 5, f"Want the 5 default templates, got {len(templates)}"
 
 for path in ("/", "/healthz", "/metrics", "/v1/admin/status", "/v1/admin/delegations"):
     expect(7080, path, 404)

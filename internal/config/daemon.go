@@ -52,7 +52,7 @@ func NewDaemon(ctx context.Context, cfg Config) (_ *Daemon, err error) {
 	if err != nil {
 		return nil, err
 	}
-	artifacts, docs := defaultTemplates(cfg, emulatorKey != nil)
+	artifacts, docs := defaultTemplates(cfg, standalone != nil)
 
 	reg := registry.NewService(db.Artifacts(), db.Templates(), registry.Limits{
 		MaxArtifacts: cfg.MaxArtifacts, MaxTemplates: cfg.MaxTemplates,

@@ -513,9 +513,7 @@ func (a *ark) signAsServer(raw string, tweaked ...*btcec.PrivateKey) (string, st
 	for i, in := range ptx.Inputs {
 		prevouts[ptx.UnsignedTx.TxIn[i].PreviousOutPoint] = in.WitnessUtxo
 	}
-	hashes := txscript.NewTxSigHashes(
-		ptx.UnsignedTx, txscript.NewMultiPrevOutFetcher(prevouts),
-	)
+	hashes := txscript.NewTxSigHashes(ptx.UnsignedTx, txscript.NewMultiPrevOutFetcher(prevouts))
 	for i, in := range ptx.Inputs {
 		if len(in.TaprootLeafScript) != 1 {
 			continue

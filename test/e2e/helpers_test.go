@@ -69,8 +69,8 @@ func registerDocument(t *testing.T, d executor, doc []byte) string {
 func fixture(t *testing.T, file string) []byte {
 	t.Helper()
 	dirs := []string{
-		filepath.Join("..", "..", "pkg", "template", "testdata"), filepath.Join("..", "..", "templates"),
-		filepath.Join("..", "..", "templates", "emulator"),
+		filepath.Join("..", "..", "pkg", "template", "testdata"),
+		filepath.Join("..", "..", "templates"), filepath.Join("..", "..", "templates", "emulator"),
 	}
 	for _, dir := range dirs {
 		doc, err := os.ReadFile(filepath.Join(dir, file))
@@ -78,14 +78,10 @@ func fixture(t *testing.T, file string) []byte {
 			continue
 		}
 		require.NoError(t, err)
-		return emulatedByArkd(doc)
+		return daemon.EmulatedByArkd(doc)
 	}
 	require.Fail(t, "no fixture "+file)
 	return nil
-}
-
-func emulatedByArkd(doc []byte) []byte {
-	return bytes.ReplaceAll(doc, []byte("<EMULATOR_KEY:"), []byte("<OPERATOR_KEY:"))
 }
 
 func artifacts(t *testing.T) map[string][]byte {

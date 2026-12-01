@@ -22,7 +22,7 @@ func TestOnchainDelegationIsSignedAndBroadcast(t *testing.T) {
 	d := start(t)
 	doc, err := os.ReadFile("../../internal/core/domain/execution/testdata/onchain_arkade.json")
 	require.NoError(t, err)
-	w := registerDelegation(t, d, registerDocument(t, d, emulatedByArkd(doc)), nil)
+	w := registerDelegation(t, d, registerDocument(t, d, daemon.EmulatedByArkd(doc)), nil)
 	faucet(t, w.Inputs[0].Address, 20_000)
 
 	require.Eventually(t, func() bool {

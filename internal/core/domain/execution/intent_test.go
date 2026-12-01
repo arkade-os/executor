@@ -177,6 +177,8 @@ func TestIntentForfeitSpendsTheVtxoIntoItsBatchConnector(t *testing.T) {
 	require.Equal(t, b.forfeitScript, forfeit.UnsignedTx.TxOut[0].PkScript)
 	require.Equal(t, in.Tx.Inputs[0].TaprootLeafScript, forfeit.Inputs[0].TaprootLeafScript)
 	require.Empty(t, forfeit.Inputs[1].TaprootLeafScript)
+	require.Zero(t, forfeit.UnsignedTx.LockTime, "a leaf without a locktime")
+	require.Equal(t, uint32(wire.MaxTxInSequenceNum), forfeit.UnsignedTx.TxIn[0].Sequence)
 
 	_, err = in.Forfeits(nil, b.forfeitScript)
 	require.ErrorContains(t, err, "connector is missing for vtxo "+r.coin.Outpoint)
@@ -187,19 +189,18 @@ func TestIntentForfeitSpendsTheVtxoIntoItsBatchConnector(t *testing.T) {
 	require.ErrorContains(t, err, "connector not found")
 }
 
-func TestBuildIntentLocksProofAndForfeitAtTheLeafLocktime(t *testing.T) {
-	c := newVHTLC(t, refundProofDoc(t), nil)
-	lock := uint32(now.Add(24 * time.Hour).Unix())
+func TestBuildIntentLocksTheProofAtTheLeafLocktime(t *testing.T) {
+	c := newVHTLC(t, refundProofDoc(t))
 	in, err := BuildIntent(
 		c.inst, c.inputs, []delegation.Coin{c.coin}, c.txs, template.Fee{Dust: 330},
 		c.batchCosigner.PubKey(), nil,
 	)
 	require.NoError(t, err)
-	require.Equal(t, lock, in.Tx.UnsignedTx.LockTime)
+	require.Equal(t, refundLocktime, in.Tx.UnsignedTx.LockTime)
 
 	proof, err := psbt.NewFromRawBytes(strings.NewReader(in.Proof), true)
 	require.NoError(t, err)
-	require.Equal(t, lock, proof.UnsignedTx.LockTime)
+	require.Equal(t, refundLocktime, proof.UnsignedTx.LockTime)
 	for _, txin := range proof.UnsignedTx.TxIn {
 		require.Equal(t, uint32(wire.MaxTxInSequenceNum-1), txin.Sequence)
 	}
@@ -220,16 +221,6 @@ func TestBuildIntentLocksProofAndForfeitAtTheLeafLocktime(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, engine.Execute(), "input %d", i)
 	}
-
-	b := newBatch(t, in.Outputs, 1)
-	forfeits, err := in.Forfeits(
-		map[string]*psbt.Packet{c.coin.Outpoint: b.ConnectorTree.Leaves()[0]}, b.forfeitScript,
-	)
-	require.NoError(t, err)
-	forfeit, err := psbt.NewFromRawBytes(strings.NewReader(forfeits[0]), true)
-	require.NoError(t, err)
-	require.Equal(t, lock, forfeit.UnsignedTx.LockTime)
-	require.Equal(t, uint32(wire.MaxTxInSequenceNum-1), forfeit.UnsignedTx.TxIn[0].Sequence)
 }
 
 func TestBoardingIntentSpendsOnchainInputAndNeedsNoForfeit(t *testing.T) {
@@ -282,6 +273,26 @@ func TestForfeitsSkipTheBoardingInputs(t *testing.T) {
 	)
 	_, err = mixed.Forfeits(nil, b.forfeitScript)
 	require.ErrorContains(t, err, "connector is missing for vtxo "+r.coin.Outpoint)
+}
+
+func TestForfeitsLockAtTheLeafLocktime(t *testing.T) {
+	c := newVHTLC(t, refundProofDoc(t))
+	in, err := BuildIntent(
+		c.inst, c.inputs, []delegation.Coin{c.coin}, c.txs, template.Fee{Dust: 330},
+		c.batchCosigner.PubKey(), nil,
+	)
+	require.NoError(t, err)
+	b := newBatch(t, in.Outputs, 1)
+
+	forfeits, err := in.Forfeits(
+		map[string]*psbt.Packet{c.coin.Outpoint: b.ConnectorTree.Leaves()[0]}, b.forfeitScript,
+	)
+	require.NoError(t, err)
+	require.Len(t, forfeits, 1)
+	forfeit, err := psbt.NewFromRawBytes(strings.NewReader(forfeits[0]), true)
+	require.NoError(t, err)
+	require.Equal(t, refundLocktime, forfeit.UnsignedTx.LockTime)
+	require.Equal(t, uint32(wire.MaxTxInSequenceNum-1), forfeit.UnsignedTx.TxIn[0].Sequence)
 }
 
 func TestForfeitsSkipTheSweptInputs(t *testing.T) {
@@ -546,7 +557,7 @@ func refundProofDoc(t *testing.T) []byte {
 	return out
 }
 
-func signProof(t *testing.T, proof *psbt.Packet, server, emulator *btcec.PrivateKey) {
+func signProof(t *testing.T, proof *psbt.Packet, operator, emulator *btcec.PrivateKey) {
 	t.Helper()
 	packet, err := arkade.FindEmulatorPacket(proof.UnsignedTx)
 	require.NoError(t, err)
@@ -564,7 +575,7 @@ func signProof(t *testing.T, proof *psbt.Packet, server, emulator *btcec.Private
 		)
 		require.NoError(t, err)
 		hash := leaf.TapHash()
-		for _, key := range []*btcec.PrivateKey{server, tweaked} {
+		for _, key := range []*btcec.PrivateKey{operator, tweaked} {
 			sig, err := schnorr.Sign(key, sighash)
 			require.NoError(t, err)
 			in.TaprootScriptSpendSig = append(in.TaprootScriptSpendSig, &psbt.TaprootScriptSpendSig{

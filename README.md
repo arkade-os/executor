@@ -7,8 +7,8 @@ a delegation on the addresses of its template inputs; every spend is co-signed o
 the template's covenant, by arkd's signer or by a standalone
 [emulator](https://github.com/arkade-os/emulator).
 
-The default templates are registered at startup: `renew`, `board` (non-interactive boarding) and
-`claim` (VHTLC claim stream).
+The default templates are registered at startup: `renew`, `board` (non-interactive boarding) and,
+when `EXECUTOR_EMULATOR_URL` is set, `claim` (VHTLC claim stream).
 
 ## Emulation
 
@@ -16,11 +16,11 @@ Two cosigners can run a covenant, and one daemon serves both: a template picks o
 spent leaves name.
 
 - `<OPERATOR_KEY:fn>` is arkd's signer key tweaked by the arkade script of `fn`: arkd's signer
-  runs the covenant and signs. A leaf may name it alone (`<OPERATOR_KEY:fn> OP_CHECKSIG`), as the
-  defaults in [`templates/`](templates) do, or next to the plain key `<OPERATOR_KEY>`, which
-  `<SERVER_KEY>` also names. These are the names the Arkade compiler emits. It needs an
-  arkd whose signer emulates. arkd broadcasts the onchain transactions it cosigns, and cosigns only
-  the collaborative leaves of a confirmed output, not an exit (`OP_CHECKSEQUENCEVERIFY`) leaf. A
+  runs the covenant and signs, which needs an arkd whose signer emulates. A leaf may name it alone
+  (`<OPERATOR_KEY:fn> OP_CHECKSIG`), as the defaults in [`templates/`](templates) do, or next to
+  the plain key `<OPERATOR_KEY>`, which `<SERVER_KEY>` also names. These are the names the Arkade
+  compiler emits. arkd broadcasts the onchain transactions it cosigns, and cosigns only the
+  collaborative leaves of a confirmed output, not an exit (`OP_CHECKSEQUENCEVERIFY`) leaf. A
   contract with several covenants reveals the hashes of those a spend does not run in each input's
   `ArkadeTweakField`, so that arkd accepts its whole taptree.
 - `<EMULATOR_KEY:fn>` is the key of a standalone [emulator](https://github.com/arkade-os/emulator)
@@ -29,11 +29,11 @@ spent leaves name.
   defaults in [`templates/emulator/`](templates/emulator) do. The emulator's key must differ from
   arkd's signer key.
 
-A template whose spent leaves name both tweaked keys is refused. The two sets of defaults have
+A delegation whose spent leaves name both tweaked keys is refused. The two sets of defaults have
 different addresses: a wallet moves to the leaves arkd emulates by registering a delegation of
 the new template and spending its coins to the new address, while its old delegations keep
-renewing. The `claim` stream ships for the standalone emulator only: its leaf is the one of the
-VHTLC the swap creates.
+renewing as long as `EXECUTOR_EMULATOR_URL` stays set. The `claim` stream ships for the standalone
+emulator only: its leaf is the one of the VHTLC the swap creates.
 
 ## Run
 

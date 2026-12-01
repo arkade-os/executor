@@ -25,6 +25,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+var refundLocktime = uint32(now.Add(24 * time.Hour).Unix())
+
 func TestBuildOffchainClaimPaysTheReceiverThroughACheckpoint(t *testing.T) {
 	c := newClaim(t)
 	txs, err := BuildOffchain(
@@ -154,10 +156,10 @@ type claim struct {
 
 func newClaim(t *testing.T) claim {
 	t.Helper()
-	return newVHTLC(t, fixture(t, "vhtlc_claim.json"), nil)
+	return newVHTLC(t, fixture(t, "vhtlc_claim.json"))
 }
 
-func newVHTLC(t *testing.T, doc []byte, artifacts map[string][]byte) claim {
+func newVHTLC(t *testing.T, doc []byte) claim {
 	t.Helper()
 	keys := make([]*btcec.PrivateKey, 5)
 	for i := range keys {
@@ -175,7 +177,7 @@ func newVHTLC(t *testing.T, doc []byte, artifacts map[string][]byte) claim {
 		"sender":   sender.PubKey().SerializeCompressed(),
 		"receiver": receiver.PubKey().SerializeCompressed(),
 		"refund_locktime": binary.LittleEndian.AppendUint32(
-			nil, uint32(now.Add(24*time.Hour).Unix()),
+			nil, refundLocktime,
 		),
 		"unilateral_claim_delay":                   scriptNum(1024),
 		"unilateral_refund_delay":                  scriptNum(1536),
@@ -186,7 +188,7 @@ func newVHTLC(t *testing.T, doc []byte, artifacts map[string][]byte) claim {
 		"preimage_hash":                            address.Hash160(preimage),
 		"max_fee":                                  scriptNum(1000),
 	}
-	tmpl, err := template.Parse(doc, artifacts)
+	tmpl, err := template.Parse(doc, nil)
 	require.NoError(t, err)
 	declared := map[string]bool{}
 	for _, v := range tmpl.Variables() {

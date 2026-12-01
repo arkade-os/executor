@@ -52,16 +52,16 @@ func TestOfflineSigners(t *testing.T) {
 		signed   = "<OPERATOR_KEY:renew> OP_CHECKSIG"
 	)
 	fixtures := []struct {
-		name             string
-		leaf             string
-		directOnchain    bool
-		signer, emulator bool
-		refused          string
+		name                         string
+		leaf                         string
+		directOnchain                bool
+		arkdTweaked, emulatorTweaked bool
+		refused                      string
 	}{
-		{name: "a standalone emulator next to arkd", leaf: emulated, emulator: true},
-		{name: "arkd's tweaked key alone", leaf: signed, signer: true},
+		{name: "a standalone emulator next to arkd", leaf: emulated, emulatorTweaked: true},
+		{name: "arkd's tweaked key alone", leaf: signed, arkdTweaked: true},
 		{
-			name: "arkd's key next to its tweaked key", signer: true,
+			name: "arkd's key next to its tweaked key", arkdTweaked: true,
 			leaf: "<SERVER_KEY> OP_CHECKSIGVERIFY <OPERATOR_KEY:renew> OP_CHECKSIG",
 		},
 		{
@@ -70,11 +70,11 @@ func TestOfflineSigners(t *testing.T) {
 		},
 		{
 			name: "a standalone emulator signs a bitcoin tx alone", directOnchain: true,
-			leaf: "<EMULATOR_KEY:renew> OP_CHECKSIG", emulator: true,
+			leaf: "<EMULATOR_KEY:renew> OP_CHECKSIG", emulatorTweaked: true,
 		},
 		{
 			name: "arkd cosigns a bitcoin tx it emulates", leaf: signed, directOnchain: true,
-			signer: true,
+			arkdTweaked: true,
 		},
 		{
 			name: "arkd's plain key signs no bitcoin tx", leaf: emulated, directOnchain: true,
@@ -89,11 +89,11 @@ func TestOfflineSigners(t *testing.T) {
 	}
 	for _, f := range fixtures {
 		t.Run(f.name, func(t *testing.T) {
-			signer, emulator, err := offlineSigners(strings.Fields(f.leaf), f.directOnchain)
+			arkd, emulator, err := offlineSigners(strings.Fields(f.leaf), f.directOnchain)
 			if f.refused == "" {
 				require.NoError(t, err)
-				require.Equal(t, f.signer, signer)
-				require.Equal(t, f.emulator, emulator)
+				require.Equal(t, f.arkdTweaked, arkd)
+				require.Equal(t, f.emulatorTweaked, emulator)
 				return
 			}
 			require.ErrorIs(t, err, failure.ErrUnsupported)

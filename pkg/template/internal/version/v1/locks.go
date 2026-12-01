@@ -204,9 +204,7 @@ func offlineSigners(
 		}
 	}
 	if !directOnchain && !arkdPlain && !arkdTweaked {
-		return false, false, fmt.Errorf(
-			"%w: arkd signs no key of the leaf", failure.ErrUnsupported,
-		)
+		return false, false, fmt.Errorf("%w: arkd signs no key of the leaf", failure.ErrUnsupported)
 	}
 	return arkdTweaked, emulatorTweaked, nil
 }

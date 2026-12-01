@@ -537,6 +537,31 @@ func TestBuildErrorsHidePlaintext(t *testing.T) {
 	}
 }
 
+func TestUnspentCovenants(t *testing.T) {
+	fixtures := []struct {
+		name     string
+		template *Template
+		spent    string
+		want     []string
+	}{
+		{name: "the spent covenant", template: arkdRenewal(t), spent: "renew"},
+		{
+			name:     "a covenant the spend does not run",
+			template: arkdRenewal(t), spent: "forfeit", want: []string{"renew"},
+		},
+		{
+			name:     "a covenant tweaking the standalone emulator's key",
+			template: parseFixture(t, "renew.json"), spent: "forfeit",
+		},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			def := f.template.inputs[0].contract.def
+			require.Equal(t, f.want, unspentCovenants(def, f.spent))
+		})
+	}
+}
+
 func assetIn(t *testing.T, vin uint16, n uint64) asset.AssetInput {
 	t.Helper()
 	x, err := asset.NewAssetInput(vin, n)
@@ -738,30 +763,4 @@ func TestBuildSplicedProgram(t *testing.T) {
 	require.ErrorIs(t, err, failure.ErrIneligible, "a spliced program obeys the expression rules")
 	_, err = build([]byte{0x4c}, 12_000)
 	require.ErrorIs(t, err, failure.ErrIneligible, "a program that does not parse")
-}
-
-func TestUnspentCovenants(t *testing.T) {
-	fixtures := []struct {
-		name     string
-		template *Template
-		spent    string
-		revealed int
-	}{
-		{name: "the spent covenant", template: arkdRenewal(t), spent: "renew"},
-		{name: "a covenant the spend does not run", template: arkdRenewal(t), revealed: 1},
-		{
-			name:     "a covenant tweaking the standalone emulator's key",
-			template: parseFixture(t, "renew.json"),
-		},
-	}
-	for _, f := range fixtures {
-		t.Run(f.name, func(t *testing.T) {
-			inst, err := f.template.Instantiate(
-				model.Context{Keys: testKeys(t), Variables: defaultParams(t).vars(t)},
-			)
-			require.NoError(t, err)
-			def := inst.tmpl.inputs[0].contract.def
-			require.Len(t, unspentCovenants(def, f.spent), f.revealed)
-		})
-	}
 }

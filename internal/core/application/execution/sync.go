@@ -34,8 +34,7 @@ func syncVtxos(
 				Outpoint: v.Outpoint, Script: v.Script, Amount: v.Amount, ExpiresAt: v.ExpiresAt,
 				CreatedAt: v.CreatedAt, Status: delegation.Present,
 			}
-			o := owner(c)
-			c.DelegationID, c.Input = o.DelegationID, o.Input
+			c = heldBy(c, owner(c))
 			known[c.Outpoint] = c
 			changes = append(changes, c)
 		}
@@ -78,9 +77,7 @@ func syncUtxos(
 			Onchain: true, Height: u.Height, Confirmations: tip.Confirmations(u.Height),
 		}
 		c.CreatedAt = blockTime(c, tip)
-		o := owner(c)
-		c.DelegationID, c.Input = o.DelegationID, o.Input
-		changes = append(changes, c)
+		changes = append(changes, heldBy(c, owner(c)))
 	}
 	for _, c := range w.Coins {
 		if !listed[c.Outpoint] {
@@ -115,6 +112,11 @@ func blockTime(c delegation.Coin, tip delegation.Tip) time.Time {
 		return tip.Time
 	}
 	return c.CreatedAt
+}
+
+func heldBy(c delegation.Coin, owner delegation.Claim) delegation.Coin {
+	c.DelegationID, c.Input = owner.DelegationID, owner.Input
+	return c
 }
 
 func spend(c delegation.Coin, by string) delegation.Coin {

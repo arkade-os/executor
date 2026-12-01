@@ -112,14 +112,7 @@ func BuildOffchain(
 		if err := CopyConditionWitness(checkpoints[i], 0, act.Tx, i); err != nil {
 			return nil, err
 		}
-		hashes, err := txutils.GetArkPsbtFields(act.Tx, i, txutils.ArkadeTweakField)
-		if err != nil {
-			return nil, err
-		}
-		if len(hashes) == 0 {
-			continue
-		}
-		if err = txutils.SetArkPsbtField(ark, i, txutils.ArkadeTweakField, hashes[0]); err != nil {
+		if err := copyArkadeTweaks(ark, act.Tx, i); err != nil {
 			return nil, err
 		}
 	}
@@ -281,6 +274,16 @@ func (in *Intent) Forfeits(
 		forfeits = append(forfeits, raw)
 	}
 	return forfeits, nil
+}
+
+// CopyConditionWitness sets src input i's condition witness on dst input j: arkd runs the leaf
+// with it wherever it checks that input's signatures.
+func CopyConditionWitness(dst *psbt.Packet, j int, src *psbt.Packet, i int) error {
+	witness, err := txutils.GetArkPsbtConditionWitness(src, i)
+	if err != nil || witness == nil {
+		return err
+	}
+	return txutils.SetArkPsbtField(dst, j, txutils.ConditionWitnessField, witness)
 }
 
 func (in *Intent) boarding(i int) bool  { return i < len(in.Boarding) && in.Boarding[i] }
@@ -539,12 +542,10 @@ func hasArkadePacket(ext extension.Extension) bool {
 	return ext.GetPacketByType(arkade.PacketType) != nil
 }
 
-// CopyConditionWitness sets src input i's condition witness on dst input j: arkd runs the leaf
-// with it wherever it checks that input's signatures.
-func CopyConditionWitness(dst *psbt.Packet, j int, src *psbt.Packet, i int) error {
-	witness, err := txutils.GetArkPsbtConditionWitness(src, i)
-	if err != nil || witness == nil {
+func copyArkadeTweaks(dst, src *psbt.Packet, i int) error {
+	fields, err := txutils.GetArkPsbtFields(src, i, txutils.ArkadeTweakField)
+	if err != nil || len(fields) == 0 {
 		return err
 	}
-	return txutils.SetArkPsbtField(dst, j, txutils.ConditionWitnessField, witness)
+	return txutils.SetArkPsbtField(dst, i, txutils.ArkadeTweakField, fields[0])
 }

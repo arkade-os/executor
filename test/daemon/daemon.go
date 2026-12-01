@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/binary"
@@ -83,7 +84,8 @@ func (d *Daemon) Restart(t *testing.T, opts ...func(*config.Config)) *Daemon {
 	t.Helper()
 	d.stop()
 	d.Arkd.mu.Lock()
-	d.Arkd.SubscriptionSizes, d.Arkd.VtxosChunks, d.Arkd.Submitted = nil, nil, nil
+	d.Arkd.SubscriptionSizes, d.Arkd.VtxosChunks = nil, nil
+	d.Arkd.Submitted, d.Arkd.Finalized = nil, nil
 	d.Arkd.mu.Unlock()
 	d.Chain.ResetCalls()
 	return boot(t, d.dsn, d.DB, d.Arkd, d.Chain, d.Emu, opts)
@@ -187,6 +189,12 @@ func EnforcePayTo(t *testing.T, program []byte) []byte {
 		AddOp(arkade.OP_GREATERTHANOREQUAL).Script()
 	require.NoError(t, err)
 	return s
+}
+
+// EmulatedByArkd is doc with every <EMULATOR_KEY:fn> its leaves name replaced by <OPERATOR_KEY:fn>,
+// the key arkd's signer emulates with.
+func EmulatedByArkd(doc []byte) []byte {
+	return bytes.ReplaceAll(doc, []byte("<EMULATOR_KEY:"), []byte("<OPERATOR_KEY:"))
 }
 
 func boot(
