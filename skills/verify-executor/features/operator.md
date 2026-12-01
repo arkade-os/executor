@@ -71,10 +71,11 @@ The helper builds the image from this checkout and starts the Compose `executor`
 disposable database, so the default `executor` database of an existing daemon is untouched. On
 localhost:7081 it requires a healthy `/healthz` and `/v1/admin/health`, plus `/v1/admin/status`,
 `/v1/admin/delegations`, `/metrics` and the UI page. On localhost:7080 it requires `/v1/info` and
-the three default templates. The public port must answer 404 to the admin routes, the UI,
-`/healthz` and `/metrics`, and 403 to `POST /v1/template` and `POST /v1/artifact`, which the admin
-port must route to the registry (400 for an empty document). The container must not restart or
-log a fatal error. Read `responses.txt` and `executor.log` in the evidence directory.
+the five default templates, since the Compose service sets `EXECUTOR_EMULATOR_URL`. The public port
+must answer 404 to the admin routes, the UI, `/healthz` and `/metrics`, and 403 to
+`POST /v1/template` and `POST /v1/artifact`, which the admin port must route to the registry (400
+for an empty document). The container must not restart or log a fatal error. Read `responses.txt`
+and `executor.log` in the evidence directory.
 
 This is a separate proof from the in-process tests, and it registers no delegation: the e2e
 harness starts its own daemon and cannot drive this container, so boarding, renewal and claims

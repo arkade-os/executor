@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/binary"
@@ -83,7 +84,8 @@ func (d *Daemon) Restart(t *testing.T, opts ...func(*config.Config)) *Daemon {
 	t.Helper()
 	d.stop()
 	d.Arkd.mu.Lock()
-	d.Arkd.SubscriptionSizes, d.Arkd.VtxosChunks, d.Arkd.Submitted = nil, nil, nil
+	d.Arkd.SubscriptionSizes, d.Arkd.VtxosChunks = nil, nil
+	d.Arkd.Submitted, d.Arkd.Finalized = nil, nil
 	d.Arkd.mu.Unlock()
 	d.Chain.ResetCalls()
 	return boot(t, d.dsn, d.DB, d.Arkd, d.Chain, d.Emu, opts)
@@ -129,6 +131,8 @@ func WithDelegationExpiry(min, interval, pruneAfter time.Duration) func(*config.
 		c.MinDelegationExpiry, c.ExpiryInterval, c.PruneAfter = min, interval, pruneAfter
 	}
 }
+
+func WithoutEmulator(c *config.Config) { c.Emulator = nil }
 
 func WithVtxosDelay(d time.Duration) func(*config.Config) {
 	return func(c *config.Config) { c.Ark.(*ark).vtxosDelay = d }
@@ -186,6 +190,10 @@ func EnforcePayTo(t *testing.T, program []byte) []byte {
 	return s
 }
 
+func EmulatedByArkd(doc []byte) []byte {
+	return bytes.ReplaceAll(doc, []byte("<EMULATOR_KEY:"), []byte("<OPERATOR_KEY:"))
+}
+
 func boot(
 	t *testing.T, dsn string, db *sql.DB, standin *ark, chain *chain, emu *emulator,
 	opts []func(*config.Config),
@@ -201,6 +209,10 @@ func boot(
 	), chain, emu
 	for _, opt := range opts {
 		opt(&cfg)
+	}
+	emulatorKey := emu.signer
+	if cfg.Emulator == nil {
+		emulatorKey = nil
 	}
 	standin.once.Do(func() { go standin.runSessions(t.Context()) })
 	d, err := config.NewDaemon(context.Background(), cfg)
@@ -218,7 +230,7 @@ func boot(
 		AdminURL:      "http://127.0.0.1:" + strconv.Itoa(cfg.AdminPort),
 		DB:            db,
 		Operator:      operator.PubKey(),
-		Emulator:      emu.signer,
+		Emulator:      emulatorKey,
 		BatchCosigner: batchCosigner.PubKey(),
 		Arkd:          standin,
 		Chain:         chain,

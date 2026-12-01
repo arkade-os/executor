@@ -262,6 +262,7 @@ func TestDelegationExpireIdle(t *testing.T) {
 		spawned := testSpawned("spawned", stream.ID)
 		require.NoError(t, repo.AddOrUpdate(t.Context(), &spawned))
 		ids["spawned"] = spawned.ID
+		ids["parked"] = park(t, repo, testDelegation("parked"), ids["present coin"])
 		cancelled, err := repo.Get(t.Context(), ids["cancelled"])
 		require.NoError(t, err)
 		require.NoError(t, cancelled.Cancel())
@@ -282,6 +283,7 @@ func TestDelegationExpireIdle(t *testing.T) {
 			"idle": delegation.StatusExpired, "present coin": delegation.StatusActive,
 			"spent coin": delegation.StatusActive, "recent": delegation.StatusActive,
 			"cancelled": delegation.StatusCancelled, "spawned": delegation.StatusActive,
+			"parked": delegation.StatusActive,
 		} {
 			got, err := repo.Get(t.Context(), ids[name])
 			require.NoError(t, err)
@@ -324,6 +326,7 @@ func TestDelegationEvictIdle(t *testing.T) {
 		spawned := testSpawned("spawned", stream.ID)
 		require.NoError(t, repo.AddOrUpdate(t.Context(), &spawned))
 		ids["spawned"] = spawned.ID
+		ids["parked"] = park(t, repo, testDelegation("parked"), ids["recent"])
 		cancelled := delegation.Delegation{ID: ids["cancelled"], Status: delegation.StatusCancelled}
 		require.NoError(t, repo.AddOrUpdate(t.Context(), &cancelled))
 		for name, id := range ids {
@@ -347,7 +350,7 @@ func TestDelegationEvictIdle(t *testing.T) {
 			t.Context(), "SELECT COUNT(*) FROM claims WHERE delegation_id = $1", ids["idle"],
 		).Scan(&claims))
 		require.Zero(t, claims, "its claims go with it")
-		for _, name := range []string{"coin", "attempt", "recent", "cancelled", "spawned"} {
+		for _, name := range []string{"coin", "attempt", "recent", "cancelled", "spawned", "parked"} {
 			_, err = repo.Get(t.Context(), ids[name])
 			require.NoError(t, err, name)
 		}
@@ -405,6 +408,7 @@ func TestDelegationExpireSettled(t *testing.T) {
 		client := testDelegation("client")
 		require.NoError(t, repo.AddOrUpdate(t.Context(), &client))
 		ids["client"] = client.ID
+		ids["parked"] = park(t, repo, testSpawned("parked", stream.ID), client.ID)
 		cancelled, err := repo.Get(t.Context(), ids["cancelled"])
 		require.NoError(t, err)
 		require.NoError(t, cancelled.Cancel())
@@ -430,7 +434,7 @@ func TestDelegationExpireSettled(t *testing.T) {
 			"spent": delegation.StatusExpired, "never funded": delegation.StatusExpired,
 			"present coin": delegation.StatusActive, "just spent": delegation.StatusActive,
 			"recent": delegation.StatusActive, "cancelled": delegation.StatusCancelled,
-			"client": delegation.StatusActive,
+			"client": delegation.StatusActive, "parked": delegation.StatusActive,
 		} {
 			got, err := repo.Get(t.Context(), ids[name])
 			require.NoError(t, err)
@@ -612,6 +616,18 @@ func insertCoin(
 			"created_at, status) VALUES ($1, $2, 0, 's', 1, now(), $3)", outpoint, id, status,
 	)
 	require.NoError(t, err)
+}
+
+func park(t *testing.T, repo *DelegationRepository, d delegation.Delegation, owner int64) int64 {
+	t.Helper()
+	d.Inputs[0].Script = "5120bb"
+	require.NoError(t, repo.AddOrUpdate(t.Context(), &d))
+	_, err := repo.db.db.ExecContext(
+		t.Context(), "INSERT INTO coins (outpoint, delegation_id, input, script, amount, "+
+			"created_at, status) VALUES ('parked:0', $1, 0, '5120bb', 1, now(), 'present')", owner,
+	)
+	require.NoError(t, err)
+	return d.ID
 }
 
 func listIDs(list []delegation.Delegation) []int64 {

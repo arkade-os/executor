@@ -105,7 +105,9 @@ func NewService(
 		Network:          network.Name,
 		BatchCosignerKey: hex.EncodeToString(batchCosigner.SerializeCompressed()),
 		OperatorKey:      hex.EncodeToString(operator.SerializeCompressed()),
-		EmulatorKey:      hex.EncodeToString(emulator.SerializeCompressed()),
+	}
+	if emulator != nil {
+		s.info.EmulatorKey = hex.EncodeToString(emulator.SerializeCompressed())
 	}
 	if sealing != nil {
 		s.keys.Sealing = sealing.PubKey()

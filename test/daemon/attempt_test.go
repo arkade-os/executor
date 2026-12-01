@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"testing"
@@ -170,6 +171,63 @@ func TestRefusedAttemptsAreRetried(t *testing.T) {
 	require.Never(t, func() bool {
 		return len(listAttempts(t, d, cancelled.ID)) > 0 || len(d.Arkd.submitted()) > 1
 	}, 950*time.Millisecond, 100*time.Millisecond, "a cancelled delegation's coins are never attempted")
+}
+
+func TestClaimTakesTheCoinOfAnEarlierRefund(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		fundedFirst bool
+	}{
+		{name: "funded before the claim", fundedFirst: true},
+		{name: "funded after the claim"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := Start(t, WithSealingKey)
+			refundID := registerDoc(t, d, fixture(t, "vhtlc_refund.json"))
+			sw := newSwap(t, d, refundID)
+			refund := registerDelegationWith(t, d, refundID, sw.variables)
+			fund := func() {
+				d.Arkd.Fund(refund.Inputs[0].Script, 10_000, time.Now().Add(time.Hour))
+			}
+			if tc.fundedFirst {
+				fund()
+				waitCoins(t, d, refund.ID, 1)
+			}
+
+			claimID := registerClaim(t, d)
+			variables := maps.Clone(sw.variables)
+			variables["preimage"] = seal(t, d, sw.preimage, claimID)
+			claim := registerDelegationWith(t, d, claimID, variables)
+			require.Equal(t, refund.Inputs[0].Script, claim.Inputs[0].Script)
+			if !tc.fundedFirst {
+				fund()
+			}
+
+			waitAttempts(t, d, claim.ID, 1, "submitted")
+			require.Empty(t, coinsOf(t, d, refund.ID))
+			require.Empty(t, listAttempts(t, d, refund.ID))
+		})
+	}
+}
+
+func TestRefusedClaimYieldsToARefundPastItsLocktime(t *testing.T) {
+	d := Start(t, WithSealingKey, WithRetryDelay(time.Minute))
+	d.Chain.SetMedianTime(time.Now())
+	claimID := registerClaim(t, d)
+	refundID := registerDoc(t, d, fixture(t, "vhtlc_refund.json"))
+	sw := newSwap(t, d, claimID)
+	sw.variables["refund_locktime"] = ScriptNum(time.Now().Add(-time.Hour).Unix())
+	claim := registerDelegationWith(t, d, claimID, sw.variables)
+	variables := maps.Clone(sw.variables)
+	variables["preimage"] = seal(t, d, sw.preimage, refundID)
+	refund := registerDelegationWith(t, d, refundID, variables)
+	require.Equal(t, claim.Inputs[0].Script, refund.Inputs[0].Script)
+
+	d.Emu.Refuse(status.Error(codes.InvalidArgument, "refused"))
+	d.Arkd.Fund(claim.Inputs[0].Script, 10_000, time.Now().Add(time.Hour))
+	waitAttempts(t, d, claim.ID, 1, "failed")
+	attempts := waitAttempts(t, d, refund.ID, 1, "failed")
+	require.Contains(t, attempts[0].Error, "refused", "the refund had its turn")
 }
 
 type attempt struct {

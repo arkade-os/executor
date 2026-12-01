@@ -68,6 +68,8 @@ func Build(
 			return asm.Value{Type: "bytes32", Raw: schnorr.SerializePubKey(pk)}, nil
 		case len(parts) == 2 && parts[0] == asm.EmulatorKey:
 			return tweak(c, keys.Emulator, parts[1])
+		case len(parts) == 2 && parts[0] == asm.OperatorKey:
+			return tweak(c, keys.Operator, parts[1])
 		case len(parts) == 3 && parts[0] == "TWEAK":
 			v, err := field(args, parts[1])
 			if err != nil {

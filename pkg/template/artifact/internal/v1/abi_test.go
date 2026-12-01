@@ -115,6 +115,7 @@ func TestArtifactIDStable(t *testing.T) {
 			m["source"] = map[string]any{}
 			m["updatedAt"] = "now"
 			m["fingerprint"] = "abc"
+			m["codeHash"] = "sha256:abc"
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -184,6 +185,11 @@ func TestArtifactPlaceholders(t *testing.T) {
 		"<TWEAK:k:f>":      true,
 		"<TWEAK:k:g>":      false,
 		"<EMULATOR_KEY:f>": true,
+		"<OPERATOR_KEY:f>": true,
+		"<OPERATOR_KEY:g>": false,
+		"<OPERATOR_KEY:>":  false,
+		"<OPERATOR_KEY>":   true,
+		"<SERVER_KEY>":     true,
 	} {
 		t.Run(tok, func(t *testing.T) {
 			doc := edited(

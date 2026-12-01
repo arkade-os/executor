@@ -3,7 +3,6 @@ package v1
 import (
 	"fmt"
 	"math"
-	"strings"
 
 	"github.com/arkade-os/emulator/pkg/arkade"
 	"github.com/arkade-os/executor/pkg/template/internal/asm"
@@ -21,8 +20,7 @@ const (
 	seqMask           = 0xffff
 )
 
-// locks reads the stated locktime and sequences; arkd derives both itself for a virtual spend and
-// a proof carries no locktime.
+// arkd derives the locktime and the sequences of a virtual spend itself.
 func (c *compiler) locks() error {
 	spec := func(v *schema.IntOrVar, what string) (*lockSpec, error) {
 		if v == nil {
@@ -146,6 +144,7 @@ func (i *Instance) Sequence(slot int) uint32 {
 }
 
 func (i *Instance) OfflineSpend(directOnchain bool) error {
+	var arkdTweaked, emulatorTweaked bool
 	for _, in := range i.tmpl.inputs {
 		leaf := in.selectedLeaf
 		if leaf == nil {
@@ -159,14 +158,27 @@ func (i *Instance) OfflineSpend(directOnchain bool) error {
 				)
 			}
 		}
-		if err := offlineSigners(leaf.Asm, directOnchain); err != nil {
+		arkd, emulator, err := offlineSigners(leaf.Asm, directOnchain)
+		if err != nil {
 			return fmt.Errorf("%w: input %q: %v", failure.ErrUnsupported, in.name, err)
 		}
+		arkdTweaked, emulatorTweaked = arkdTweaked || arkd, emulatorTweaked || emulator
+	}
+	if arkdTweaked && emulatorTweaked {
+		return fmt.Errorf(
+			"%w: the spent leaves name both arkd's tweaked key and the emulator's",
+			failure.ErrUnsupported,
+		)
 	}
 	return nil
 }
 
-func offlineSigners(tokens []string, directOnchain bool) error {
+// arkd settles a leaf only when it names its signer key, plain or tweaked by an arkade script, and
+// its plain key signs no bitcoin transaction.
+func offlineSigners(
+	tokens []string, directOnchain bool,
+) (arkdTweaked, emulatorTweaked bool, err error) {
+	arkdPlain := false
 	for n, tok := range tokens {
 		switch tok {
 		case "OP_CHECKSIG", "OP_CHECKSIGVERIFY", "OP_CHECKSIGADD":
@@ -174,18 +186,27 @@ func offlineSigners(tokens []string, directOnchain bool) error {
 			continue
 		}
 		if n == 0 {
-			return fmt.Errorf("%w: checksig has no key", failure.ErrUnsupported)
+			return false, false, fmt.Errorf("%w: checksig has no key", failure.ErrUnsupported)
 		}
 		key := tokens[n-1]
-		emulator := strings.HasPrefix(key, "<EMULATOR_KEY:") && strings.HasSuffix(key, ">")
 		m := asm.Placeholder.FindStringSubmatch(key)
-		operator := m != nil && asm.ServiceKey(m[1]) == asm.OperatorKey
-		if directOnchain && emulator || !directOnchain && (operator || emulator) {
-			continue
+		switch {
+		case asm.Tweaked(key, asm.EmulatorKey):
+			emulatorTweaked = true
+		case asm.Tweaked(key, asm.OperatorKey):
+			arkdTweaked = true
+		case m != nil && asm.ServiceKey(m[1]) == asm.OperatorKey && !directOnchain:
+			arkdPlain = true
+		default:
+			return false, false, fmt.Errorf(
+				"%w: signer %s is not available offline", failure.ErrUnsupported, key,
+			)
 		}
-		return fmt.Errorf("%w: signer %s is not available offline", failure.ErrUnsupported, key)
 	}
-	return nil
+	if !directOnchain && !arkdPlain && !arkdTweaked {
+		return false, false, fmt.Errorf("%w: arkd signs no key of the leaf", failure.ErrUnsupported)
+	}
+	return arkdTweaked, emulatorTweaked, nil
 }
 
 // acceptsCSV reports whether nSequence seq satisfies <req> OP_CHECKSEQUENCEVERIFY (BIP 112).

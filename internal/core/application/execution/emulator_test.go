@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/arkade-os/arkd/pkg/ark-lib/txutils"
 	"github.com/arkade-os/executor/internal/core/domain/delegation"
 	"github.com/arkade-os/executor/internal/core/domain/execution"
 	"github.com/btcsuite/btcd/btcec/v2"
@@ -62,6 +63,10 @@ func TestSignForfeitsMergesTheEmulator(t *testing.T) {
 func TestSignCommitmentOfABoardingInput(t *testing.T) {
 	operator := testKey(1)
 	boarding := leafTx(t, operator.PubKey(), wire.OutPoint{Hash: [32]byte{1}})
+	preimage := wire.TxWitness{{1}}
+	require.NoError(
+		t, txutils.SetArkPsbtField(boarding, 0, txutils.ConditionWitnessField, preimage),
+	)
 	in := &execution.Intent{Tx: boarding, Boarding: []bool{true}}
 	commitment := commitmentOf(t, boarding)
 
@@ -72,6 +77,9 @@ func TestSignCommitmentOfABoardingInput(t *testing.T) {
 	require.Empty(t, tx.Inputs[0].TaprootLeafScript, "arkd's input is not ours to sign")
 	require.Equal(t, boarding.Inputs[0].TaprootLeafScript, tx.Inputs[1].TaprootLeafScript)
 	require.Equal(t, boarding.Inputs[0].WitnessUtxo, tx.Inputs[1].WitnessUtxo)
+	witness, err := txutils.GetArkPsbtConditionWitness(tx, 1)
+	require.NoError(t, err)
+	require.Equal(t, preimage, witness)
 
 	signWith(t, tx, operator)
 	remote := mustEncode(t, tx)

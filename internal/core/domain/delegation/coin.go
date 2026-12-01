@@ -46,8 +46,6 @@ type CoinRepository interface {
 	Scripts(ctx context.Context, onchain bool) ([]string, error)
 	// Stranded lists the claimed scripts holding present coins of an inactive delegation.
 	Stranded(ctx context.Context) ([]string, error)
-	// Move gives the present coins at script to owner and returns those that moved.
-	Move(ctx context.Context, script string, owner Claim) ([]Coin, error)
 	// Onchain lists the present onchain coins of the active delegations.
 	Onchain(ctx context.Context) ([]Coin, error)
 	// Hold keeps the coins, and the other coins of their delegations, from Ready until Release.
@@ -111,11 +109,24 @@ func (t Tip) Confirmations(height int64) int {
 	return int(t.Height - height + 1)
 }
 
-// Owner is the claim that holds the coins: a spawned delegation before a public one, then the
-// oldest.
-func (w Watched) Owner() Claim {
+// Final is whether a transaction locked until locktime may enter the block after t: a height up to
+// t's, a time before t's median time past (BIP113).
+func (t Tip) Final(locktime arklib.AbsoluteLocktime) bool {
+	if locktime.IsSeconds() {
+		return int64(locktime) < t.MedianTime.Unix()
+	}
+	return int64(locktime) <= t.Height
+}
+
+// Owner is the claim that holds a coin: one that can spend it now before one that cannot, then
+// the one due first, a spawned delegation before a public one, and the oldest.
+func (w Watched) Owner(due func(Claim) (at time.Time, spendable bool)) Claim {
 	return slices.MinFunc(w.Claims, func(a, b Claim) int {
+		aAt, aNow := due(a)
+		bAt, bNow := due(b)
 		return cmp.Or(
+			-cmp.Compare(boolInt(aNow), boolInt(bNow)),
+			aAt.Compare(bAt),
 			-cmp.Compare(boolInt(a.Spawned), boolInt(b.Spawned)),
 			cmp.Compare(a.DelegationID, b.DelegationID),
 		)

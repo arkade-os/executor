@@ -2,6 +2,7 @@ package execution
 
 import (
 	"encoding/hex"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -13,12 +14,14 @@ import (
 	"github.com/arkade-os/arkd/pkg/ark-lib/intent"
 	"github.com/arkade-os/arkd/pkg/ark-lib/script"
 	"github.com/arkade-os/arkd/pkg/ark-lib/tree"
+	"github.com/arkade-os/arkd/pkg/ark-lib/txutils"
 	"github.com/arkade-os/emulator/pkg/arkade"
 	"github.com/arkade-os/executor/internal/core/domain/delegation"
 	"github.com/arkade-os/executor/pkg/template"
 	"github.com/arkade-os/executor/pkg/template/artifact"
 	"github.com/arkade-os/executor/templates"
 	"github.com/btcsuite/btcd/btcec/v2"
+	"github.com/btcsuite/btcd/btcec/v2/schnorr"
 	"github.com/btcsuite/btcd/psbt/v2"
 	"github.com/btcsuite/btcd/txscript/v2"
 	"github.com/btcsuite/btcd/wire/v2"
@@ -174,6 +177,8 @@ func TestIntentForfeitSpendsTheVtxoIntoItsBatchConnector(t *testing.T) {
 	require.Equal(t, b.forfeitScript, forfeit.UnsignedTx.TxOut[0].PkScript)
 	require.Equal(t, in.Tx.Inputs[0].TaprootLeafScript, forfeit.Inputs[0].TaprootLeafScript)
 	require.Empty(t, forfeit.Inputs[1].TaprootLeafScript)
+	require.Zero(t, forfeit.UnsignedTx.LockTime, "a leaf without a locktime")
+	require.Equal(t, uint32(wire.MaxTxInSequenceNum), forfeit.UnsignedTx.TxIn[0].Sequence)
 
 	_, err = in.Forfeits(nil, b.forfeitScript)
 	require.ErrorContains(t, err, "connector is missing for vtxo "+r.coin.Outpoint)
@@ -182,6 +187,40 @@ func TestIntentForfeitSpendsTheVtxoIntoItsBatchConnector(t *testing.T) {
 	anchorOnly := &psbt.Packet{UnsignedTx: wire.NewMsgTx(3)}
 	_, err = in.Forfeits(map[string]*psbt.Packet{r.coin.Outpoint: anchorOnly}, b.forfeitScript)
 	require.ErrorContains(t, err, "connector not found")
+}
+
+func TestBuildIntentLocksTheProofAtTheLeafLocktime(t *testing.T) {
+	c := newVHTLC(t, refundProofDoc(t))
+	in, err := BuildIntent(
+		c.inst, c.inputs, []delegation.Coin{c.coin}, c.txs, template.Fee{Dust: 330},
+		c.batchCosigner.PubKey(), nil,
+	)
+	require.NoError(t, err)
+	require.Equal(t, refundLocktime, in.Tx.UnsignedTx.LockTime)
+
+	proof, err := psbt.NewFromRawBytes(strings.NewReader(in.Proof), true)
+	require.NoError(t, err)
+	require.Equal(t, refundLocktime, proof.UnsignedTx.LockTime)
+	for _, txin := range proof.UnsignedTx.TxIn {
+		require.Equal(t, uint32(wire.MaxTxInSequenceNum-1), txin.Sequence)
+	}
+	signProof(t, proof, c.operator, c.emulator)
+	signed, err := proof.B64Encode()
+	require.NoError(t, err)
+	require.NoError(t, intent.Verify(signed, in.Message, nil))
+	final, err := intent.Proof{Packet: *proof}.FinalizeAndExtract()
+	require.NoError(t, err)
+	fetcher, err := txutils.GetPrevOutputFetcher(proof)
+	require.NoError(t, err)
+	for i, txin := range final.TxIn {
+		prevout := fetcher.FetchPrevOutput(txin.PreviousOutPoint)
+		engine, err := txscript.NewEngine(
+			prevout.PkScript, final, i, txscript.StandardVerifyFlags, nil,
+			txscript.NewTxSigHashes(final, fetcher), prevout.Value, fetcher,
+		)
+		require.NoError(t, err)
+		require.NoError(t, engine.Execute(), "input %d", i)
+	}
 }
 
 func TestBoardingIntentSpendsOnchainInputAndNeedsNoForfeit(t *testing.T) {
@@ -236,6 +275,26 @@ func TestForfeitsSkipTheBoardingInputs(t *testing.T) {
 	require.ErrorContains(t, err, "connector is missing for vtxo "+r.coin.Outpoint)
 }
 
+func TestForfeitsLockAtTheLeafLocktime(t *testing.T) {
+	c := newVHTLC(t, refundProofDoc(t))
+	in, err := BuildIntent(
+		c.inst, c.inputs, []delegation.Coin{c.coin}, c.txs, template.Fee{Dust: 330},
+		c.batchCosigner.PubKey(), nil,
+	)
+	require.NoError(t, err)
+	b := newBatch(t, in.Outputs, 1)
+
+	forfeits, err := in.Forfeits(
+		map[string]*psbt.Packet{c.coin.Outpoint: b.ConnectorTree.Leaves()[0]}, b.forfeitScript,
+	)
+	require.NoError(t, err)
+	require.Len(t, forfeits, 1)
+	forfeit, err := psbt.NewFromRawBytes(strings.NewReader(forfeits[0]), true)
+	require.NoError(t, err)
+	require.Equal(t, refundLocktime, forfeit.UnsignedTx.LockTime)
+	require.Equal(t, uint32(wire.MaxTxInSequenceNum-1), forfeit.UnsignedTx.TxIn[0].Sequence)
+}
+
 func TestForfeitsSkipTheSweptInputs(t *testing.T) {
 	r := newRenewal(t, 1000)
 	in, err := BuildIntent(
@@ -282,7 +341,7 @@ type renewal struct {
 func newRenewal(t *testing.T, maxFee int64) renewal {
 	t.Helper()
 	operator, emulator, batchCosigner, owner := testKey(1), testKey(2), testKey(3), testKey(4)
-	inst := instantiateWith(t, templates.Templates["renew.json"], map[string][]byte{
+	inst := instantiateWith(t, templates.EmulatorTemplates["renew.json"], map[string][]byte{
 		"owner": owner.PubKey().SerializeCompressed(), "exit_delay": scriptNum(1<<22 | 1),
 		"renewal_window": scriptNum(1024), "max_fee": scriptNum(maxFee),
 	}, template.Keys{
@@ -331,7 +390,7 @@ type boarding struct {
 func newBoarding(t *testing.T) boarding {
 	t.Helper()
 	operator, emulator, batchCosigner, owner := testKey(1), testKey(2), testKey(3), testKey(4)
-	inst := instantiateWith(t, templates.Templates["board.json"], map[string][]byte{
+	inst := instantiateWith(t, templates.EmulatorTemplates["board.json"], map[string][]byte{
 		"owner": owner.PubKey().
 			SerializeCompressed(),
 		"boarding_exit_delay": scriptNum(1<<22 | 2),
@@ -467,7 +526,7 @@ func instantiateWith(
 
 func artifactDocs() map[string][]byte {
 	docs := map[string][]byte{}
-	for _, a := range templates.Artifacts {
+	for _, a := range templates.EmulatorArtifacts {
 		if parsed, err := artifact.Parse(a); err == nil {
 			docs[parsed.ID()] = a
 		}
@@ -484,4 +543,45 @@ func testKey(scalar uint32) *btcec.PrivateKey {
 	var s btcec.ModNScalar
 	s.SetInt(scalar)
 	return btcec.PrivKeyFromScalar(&s)
+}
+
+func refundProofDoc(t *testing.T) []byte {
+	t.Helper()
+	var doc map[string]any
+	require.NoError(t, json.Unmarshal(fixture(t, "vhtlc_refund.json"), &doc))
+	doc["type"] = "proof"
+	delete(doc, "packets")
+	delete(doc["outputs"].([]any)[0].(map[string]any), "index")
+	out, err := json.Marshal(doc)
+	require.NoError(t, err)
+	return out
+}
+
+func signProof(t *testing.T, proof *psbt.Packet, operator, emulator *btcec.PrivateKey) {
+	t.Helper()
+	packet, err := arkade.FindEmulatorPacket(proof.UnsignedTx)
+	require.NoError(t, err)
+	tweaked := arkade.ComputeArkadeScriptPrivateKey(
+		emulator, arkade.ArkadeScriptHash(packet[0].Script),
+	)
+	fetcher, err := txutils.GetPrevOutputFetcher(proof)
+	require.NoError(t, err)
+	hashes := txscript.NewTxSigHashes(proof.UnsignedTx, fetcher)
+	for i := range proof.Inputs {
+		in := &proof.Inputs[i]
+		leaf := txscript.NewBaseTapLeaf(in.TaprootLeafScript[0].Script)
+		sighash, err := txscript.CalcTapscriptSignaturehash(
+			hashes, txscript.SigHashDefault, proof.UnsignedTx, i, fetcher, leaf,
+		)
+		require.NoError(t, err)
+		hash := leaf.TapHash()
+		for _, key := range []*btcec.PrivateKey{operator, tweaked} {
+			sig, err := schnorr.Sign(key, sighash)
+			require.NoError(t, err)
+			in.TaprootScriptSpendSig = append(in.TaprootScriptSpendSig, &psbt.TaprootScriptSpendSig{
+				XOnlyPubKey: schnorr.SerializePubKey(key.PubKey()), LeafHash: hash[:],
+				Signature: sig.Serialize(), SigHash: txscript.SigHashDefault,
+			})
+		}
+	}
 }

@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"strings"
 	"time"
 
+	arkv1 "github.com/arkade-os/arkd/api-spec/protobuf/gen/ark/v1"
 	"github.com/arkade-os/arkd/pkg/ark-lib/tree"
 	clientlib "github.com/arkade-os/arkd/pkg/client-lib"
 	"github.com/arkade-os/arkd/pkg/client-lib/client"
@@ -19,13 +21,18 @@ import (
 	"github.com/btcsuite/btcd/psbt/v2"
 	"github.com/btcsuite/btcd/txscript/v2"
 	"github.com/btcsuite/btcd/wire/v2"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
 )
 
 // Client is arkd and its indexer, both served at one URL.
 type Client struct {
 	*Indexer
-	ark     clientlib.Client
-	intents intents
+	ark             clientlib.Client
+	conn            *grpc.ClientConn
+	onchainCosigner arkv1.ArkServiceClient
+	intents         intents
 }
 
 type TransactionStream interface {
@@ -52,7 +59,17 @@ func NewClient(url string) (*Client, error) {
 		ark.Close()
 		return nil, fmt.Errorf("connect to the indexer: %w", err)
 	}
-	return &Client{Indexer: NewIndexer(idx, ark), ark: ark}, nil
+	target, creds := grpcTarget(url)
+	conn, err := grpc.NewClient(target, grpc.WithTransportCredentials(creds))
+	if err != nil {
+		idx.Close()
+		ark.Close()
+		return nil, fmt.Errorf("connect to arkd: %w", err)
+	}
+	return &Client{
+		Indexer: NewIndexer(idx, ark), ark: ark, conn: conn,
+		onchainCosigner: arkv1.NewArkServiceClient(conn),
+	}, nil
 }
 
 func (c *Client) Info(ctx context.Context) (ports.ArkInfo, error) {
@@ -137,6 +154,18 @@ func (c *Client) SubmitTx(
 	return c.ark.SubmitTx(ctx, signedArkTx, checkpoints)
 }
 
+func (c *Client) FinalizeTx(ctx context.Context, arkTxid string, checkpoints []string) error {
+	return c.ark.FinalizeTx(ctx, arkTxid, checkpoints)
+}
+
+func (c *Client) CosignOnchainTx(ctx context.Context, tx string) (string, error) {
+	resp, err := c.onchainCosigner.CosignOnchainTx(ctx, &arkv1.CosignOnchainTxRequest{Tx: tx})
+	if err != nil {
+		return "", err
+	}
+	return resp.GetTxid(), nil
+}
+
 func (w *Indexer) Vtxos(ctx context.Context, scripts []string) ([]ports.Output, error) {
 	var out []ports.Output
 	for start := 0; start < len(scripts); start += ports.MaxScripts {
@@ -213,6 +242,19 @@ func (w *Indexer) Transactions(ctx context.Context) (<-chan string, func(), erro
 func (c *Client) Close() {
 	c.indexer.Close()
 	c.ark.Close()
+	_ = c.conn.Close()
+}
+
+func grpcTarget(url string) (string, credentials.TransportCredentials) {
+	creds, port := insecure.NewCredentials(), "80"
+	if strings.HasPrefix(url, "https://") {
+		creds, port = credentials.NewTLS(nil), "443"
+	}
+	target := strings.TrimPrefix(strings.TrimPrefix(url, "https://"), "http://")
+	if _, _, err := net.SplitHostPort(target); err != nil {
+		target = net.JoinHostPort(strings.Trim(target, "[]"), port)
+	}
+	return target, creds
 }
 
 // toOutput reads a vtxo as an output: a swept or unrolled one is gone too, and what spent it is the

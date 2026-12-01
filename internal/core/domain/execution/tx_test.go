@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
+	"maps"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -14,14 +16,20 @@ import (
 	"github.com/arkade-os/arkd/pkg/ark-lib/asset"
 	"github.com/arkade-os/arkd/pkg/ark-lib/extension"
 	"github.com/arkade-os/arkd/pkg/ark-lib/script"
+	"github.com/arkade-os/arkd/pkg/ark-lib/txutils"
+	"github.com/arkade-os/emulator/pkg/arkade"
 	"github.com/arkade-os/executor/internal/core/domain/delegation"
 	"github.com/arkade-os/executor/pkg/template"
+	"github.com/btcsuite/btcd/address/v2"
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcec/v2/schnorr"
 	"github.com/btcsuite/btcd/psbt/v2"
+	"github.com/btcsuite/btcd/txscript/v2"
 	"github.com/btcsuite/btcd/wire/v2"
 	"github.com/stretchr/testify/require"
 )
+
+var refundLocktime = uint32(now.Add(24 * time.Hour).Unix())
 
 func TestBuildOffchainClaimPaysTheReceiverThroughACheckpoint(t *testing.T) {
 	c := newClaim(t)
@@ -61,6 +69,52 @@ func TestBuildOffchainRefusesCoinNotMatchingItsFundingTx(t *testing.T) {
 
 	_, err = BuildOffchain(c.inst, c.inputs, []delegation.Coin{c.coin}, c.txs, fee, []byte{0x51})
 	require.Error(t, err, "arkd's checkpoint tapscript is not a csv multisig")
+}
+
+func TestBuildOffchainRevealsTheCovenantsItDoesNotRun(t *testing.T) {
+	plainKey := regexp.MustCompile(`"<OPERATOR_KEY>",\s*"OP_CHECKSIGVERIFY",\s*`)
+	emulatedByArkd := func(doc []byte) []byte {
+		return bytes.ReplaceAll(doc, []byte("<EMULATOR_KEY:"), []byte("<OPERATOR_KEY:"))
+	}
+	fixtures := []struct {
+		name     string
+		doc      []byte
+		revealed bool
+	}{
+		{
+			name: "arkd's tweaked key alone", revealed: true,
+			doc: emulatedByArkd(plainKey.ReplaceAll(fixture(t, "vhtlc_claim.json"), nil)),
+		},
+		{
+			name: "arkd's tweaked key next to its plain key", revealed: true,
+			doc: emulatedByArkd(fixture(t, "vhtlc_claim.json")),
+		},
+		{name: "a standalone emulator's tweaked key", doc: fixture(t, "vhtlc_claim.json")},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			c := newVHTLC(t, f.doc)
+			txs, err := BuildOffchain(
+				c.inst, c.inputs, []delegation.Coin{c.coin}, c.txs, template.Fee{Dust: 330},
+				c.unroll,
+			)
+			require.NoError(t, err)
+			require.Len(t, txs, 2)
+			onCheckpoint, err := txutils.GetArkPsbtFields(
+				decode(t, txs[1]), 0, txutils.ArkadeTweakField,
+			)
+			require.NoError(t, err)
+			require.Empty(t, onCheckpoint)
+			onArkTx, err := txutils.GetArkPsbtFields(decode(t, txs[0]), 0, txutils.ArkadeTweakField)
+			require.NoError(t, err)
+			if !f.revealed {
+				require.Empty(t, onArkTx)
+				return
+			}
+			refund := arkade.ArkadeScriptHash(refundCovenant(t, c.senderProgram))
+			require.Equal(t, [][][]byte{{refund}}, onArkTx)
+		})
+	}
 }
 
 func TestCoinSourcesCarryTransferredAndIssuedAssets(t *testing.T) {
@@ -147,10 +201,16 @@ type claim struct {
 	txs                               map[string]*wire.MsgTx
 	unroll                            []byte
 	receiver                          string
+	senderProgram                     []byte
 	operator, emulator, batchCosigner *btcec.PrivateKey
 }
 
 func newClaim(t *testing.T) claim {
+	t.Helper()
+	return newVHTLC(t, fixture(t, "vhtlc_claim.json"))
+}
+
+func newVHTLC(t *testing.T, doc []byte) claim {
 	t.Helper()
 	keys := make([]*btcec.PrivateKey, 5)
 	for i := range keys {
@@ -164,21 +224,29 @@ func newClaim(t *testing.T) claim {
 	_, err := rand.Read(preimage)
 	require.NoError(t, err)
 	program := schnorr.SerializePubKey(receiver.PubKey())
+	senderProgram := schnorr.SerializePubKey(sender.PubKey())
 	variables := map[string][]byte{
 		"sender":   sender.PubKey().SerializeCompressed(),
 		"receiver": receiver.PubKey().SerializeCompressed(),
 		"refund_locktime": binary.LittleEndian.AppendUint32(
-			nil, uint32(now.Add(24*time.Hour).Unix()),
+			nil, refundLocktime,
 		),
 		"unilateral_claim_delay":                   scriptNum(1024),
 		"unilateral_refund_delay":                  scriptNum(1536),
 		"unilateral_refund_without_receiver_delay": scriptNum(2048),
 		"receiver_program":                         program,
-		"sender_program":                           schnorr.SerializePubKey(sender.PubKey()),
+		"sender_program":                           senderProgram,
 		"preimage":                                 preimage,
+		"preimage_hash":                            address.Hash160(preimage),
+		"max_fee":                                  scriptNum(1000),
 	}
-	tmpl, err := template.Parse(fixture(t, "vhtlc_claim.json"), nil)
+	tmpl, err := template.Parse(doc, nil)
 	require.NoError(t, err)
+	declared := map[string]bool{}
+	for _, v := range tmpl.Variables() {
+		declared[v.Name] = true
+	}
+	maps.DeleteFunc(variables, func(name string, _ []byte) bool { return !declared[name] })
 	inst, err := tmpl.Instantiate(template.Context{
 		Keys: template.Keys{
 			Operator: operator.PubKey(), Emulator: emulator.PubKey(),
@@ -221,10 +289,23 @@ func newClaim(t *testing.T) claim {
 		receiver: hex.EncodeToString(
 			program,
 		),
+		senderProgram: senderProgram,
 		operator:      operator,
 		emulator:      emulator,
 		batchCosigner: batchCosigner,
 	}
+}
+
+func refundCovenant(t *testing.T, senderProgram []byte) []byte {
+	t.Helper()
+	covenant, err := txscript.NewScriptBuilder().
+		AddOp(arkade.OP_PUSHCURRENTINPUTINDEX).AddOp(txscript.OP_DUP).
+		AddOp(arkade.OP_INSPECTOUTPUTSCRIPTPUBKEY).AddOp(txscript.OP_1).
+		AddOp(txscript.OP_EQUALVERIFY).AddData(senderProgram).AddOp(txscript.OP_EQUALVERIFY).
+		AddOp(arkade.OP_INSPECTOUTPUTVALUE).AddOp(arkade.OP_PUSHCURRENTINPUTINDEX).
+		AddOp(arkade.OP_INSPECTINPUTVALUE).AddOp(txscript.OP_GREATERTHANOREQUAL).Script()
+	require.NoError(t, err)
+	return covenant
 }
 
 func decode(t *testing.T, tx delegation.Tx) *psbt.Packet {

@@ -2,6 +2,7 @@ package v1
 
 import (
 	"maps"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,13 +16,90 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestLocktimeOnlyOffchain(t *testing.T) {
-	parseDoc(t, []byte(releaseDoc))
-	_, err := Parse(
-		edited(t, []byte(releaseDoc), func(m map[string]any) { m["type"] = "proof" }), nil,
+func TestLocktimeNotOnBoarding(t *testing.T) {
+	fixtures := []struct {
+		name    string
+		edit    func(map[string]any)
+		refused string
+	}{
+		{name: "a virtual spend", edit: func(map[string]any) {}},
+		{name: "a proof spending a vtxo", edit: releaseProof},
+		{
+			name: "a proof spending a boarding output",
+			edit: func(m map[string]any) {
+				releaseProof(m)
+				m["inputs"].([]any)[0].(map[string]any)["type"] = "onchain"
+			},
+			refused: "arkd's commitment transaction does not set",
+		},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			_, err := Parse(edited(t, []byte(releaseDoc), f.edit), nil)
+			if f.refused == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, failure.ErrUnsupported)
+			require.ErrorContains(t, err, f.refused)
+		})
+	}
+}
+
+func TestOfflineSigners(t *testing.T) {
+	const (
+		emulated = "<SERVER_KEY> OP_CHECKSIGVERIFY <EMULATOR_KEY:renew> OP_CHECKSIG"
+		signed   = "<OPERATOR_KEY:renew> OP_CHECKSIG"
 	)
-	require.ErrorIs(t, err, failure.ErrUnsupported)
-	require.ErrorContains(t, err, "absolute locktime")
+	fixtures := []struct {
+		name                         string
+		leaf                         string
+		directOnchain                bool
+		arkdTweaked, emulatorTweaked bool
+		refused                      string
+	}{
+		{name: "a standalone emulator next to arkd", leaf: emulated, emulatorTweaked: true},
+		{name: "arkd's tweaked key alone", leaf: signed, arkdTweaked: true},
+		{
+			name: "arkd's key next to its tweaked key", arkdTweaked: true,
+			leaf: "<SERVER_KEY> OP_CHECKSIGVERIFY <OPERATOR_KEY:renew> OP_CHECKSIG",
+		},
+		{
+			name: "arkd settles no leaf of a standalone emulator alone",
+			leaf: "<EMULATOR_KEY:renew> OP_CHECKSIG", refused: "arkd signs no key of the leaf",
+		},
+		{
+			name: "a standalone emulator signs a bitcoin tx alone", directOnchain: true,
+			leaf: "<EMULATOR_KEY:renew> OP_CHECKSIG", emulatorTweaked: true,
+		},
+		{
+			name: "arkd cosigns a bitcoin tx it emulates", leaf: signed, directOnchain: true,
+			arkdTweaked: true,
+		},
+		{
+			name: "arkd's plain key signs no bitcoin tx", leaf: emulated, directOnchain: true,
+			refused: "signer <SERVER_KEY> is not available offline",
+		},
+		{
+			name:    "an owner never signs offline",
+			leaf:    "<owner> OP_CHECKSIGVERIFY <SERVER_KEY> OP_CHECKSIG",
+			refused: "signer <owner> is not available offline",
+		},
+		{name: "a checksig needs a key", leaf: "OP_CHECKSIG", refused: "checksig has no key"},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			arkd, emulator, err := offlineSigners(strings.Fields(f.leaf), f.directOnchain)
+			if f.refused == "" {
+				require.NoError(t, err)
+				require.Equal(t, f.arkdTweaked, arkd)
+				require.Equal(t, f.emulatorTweaked, emulator)
+				return
+			}
+			require.ErrorIs(t, err, failure.ErrUnsupported)
+			require.ErrorContains(t, err, f.refused)
+		})
+	}
 }
 
 func TestLocktimeFromLeaf(t *testing.T) {
@@ -43,15 +121,27 @@ func TestLocktimeFromLeaf(t *testing.T) {
 }
 
 func TestLocktimeNeedsCLTVClosure(t *testing.T) {
-	doc := edited(t, []byte(releaseDoc), func(m map[string]any) {
+	notClosure := func(m map[string]any) {
 		releaseLeaf(m)["asm"] = []any{
 			"<lock>", "OP_CHECKLOCKTIMEVERIFY", "OP_DROP", "<OPERATOR_KEY>", "OP_CHECKSIGVERIFY",
 			"1",
 		}
-	})
-	_, err := parseDoc(t, doc).Instantiate(releaseContext(t, 200))
-	require.ErrorIs(t, err, failure.ErrUnsupported)
-	require.ErrorContains(t, err, "CLTV multisig closure")
+	}
+	fixtures := []struct {
+		name string
+		edit func(map[string]any)
+	}{
+		{name: "virtual", edit: notClosure},
+		{name: "proof", edit: func(m map[string]any) { notClosure(m); releaseProof(m) }},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			doc := edited(t, []byte(releaseDoc), f.edit)
+			_, err := parseDoc(t, doc).Instantiate(releaseContext(t, 200))
+			require.ErrorIs(t, err, failure.ErrUnsupported)
+			require.ErrorContains(t, err, "CLTV multisig closure")
+		})
+	}
 }
 
 func TestInstantiateRefusesMixedLocktimes(t *testing.T) {
@@ -109,18 +199,29 @@ func TestDueAtWaitsForTimestampLocktime(t *testing.T) {
 }
 
 func TestBuildSetsLocktime(t *testing.T) {
-	tmpl := parseDoc(t, []byte(releaseDoc))
-	src := sourceWith(t, 100_000)
-	lockTo(src, releaseWatch(t, tmpl, 200).PkScript(0))
-	c := releaseContext(t, 200)
-	c.Sources = []*model.Source{src}
-	inst, err := tmpl.Instantiate(c)
-	require.NoError(t, err)
+	fixtures := []struct {
+		name string
+		doc  []byte
+	}{
+		{name: "virtual", doc: []byte(releaseDoc)},
+		{name: "proof", doc: edited(t, []byte(releaseDoc), releaseProof)},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			tmpl := parseDoc(t, f.doc)
+			src := sourceWith(t, 100_000)
+			lockTo(src, releaseWatch(t, tmpl, 200).PkScript(0))
+			c := releaseContext(t, 200)
+			c.Sources = []*model.Source{src}
+			inst, err := tmpl.Instantiate(c)
+			require.NoError(t, err)
 
-	act, err := inst.Build([]*model.Source{src}, model.Fee{Dust: 330})
-	require.NoError(t, err)
-	require.EqualValues(t, 200, act.Tx.UnsignedTx.LockTime)
-	require.Equal(t, uint32(wire.MaxTxInSequenceNum-1), act.Tx.UnsignedTx.TxIn[0].Sequence)
+			act, err := inst.Build([]*model.Source{src}, model.Fee{Dust: 330})
+			require.NoError(t, err)
+			require.EqualValues(t, 200, act.Tx.UnsignedTx.LockTime)
+			require.Equal(t, uint32(wire.MaxTxInSequenceNum-1), act.Tx.UnsignedTx.TxIn[0].Sequence)
+		})
+	}
 }
 
 // releaseDoc pays its coin to dest once lock is reached, without any owner signature.
@@ -201,4 +302,10 @@ func releaseWatch(t *testing.T, tmpl *Template, lock int64) *Instance {
 func releaseLeaf(m map[string]any) map[string]any {
 	def := m["inputs"].([]any)[0].(map[string]any)["contract"].(map[string]any)["definition"].(map[string]any)
 	return def["functions"].([]any)[1].(map[string]any)["leaves"].([]any)[0].(map[string]any)
+}
+
+func releaseProof(m map[string]any) {
+	m["type"] = "proof"
+	delete(m["outputs"].([]any)[0].(map[string]any), "index")
+	delete(m, "packets")
 }

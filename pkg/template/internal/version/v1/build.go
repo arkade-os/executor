@@ -255,6 +255,17 @@ func (i *Instance) packet(
 				return nil, err
 			}
 		}
+		var hashes [][]byte
+		for _, fn := range i.tmpl.inputs[slot].unspentCovenants {
+			hashes = append(hashes, arkade.ArkadeScriptHash(c.Covenants[fn]))
+		}
+		if len(hashes) > 0 {
+			if err := txutils.SetArkPsbtField(
+				ptx, slot, txutils.ArkadeTweakField, hashes,
+			); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return ptx, nil
 }

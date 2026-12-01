@@ -106,21 +106,13 @@ func BuildOffchain(
 		return nil, err
 	}
 	for i := range coins {
-		witness, err := txutils.GetArkPsbtConditionWitness(act.Tx, i)
-		if err != nil {
+		if err := CopyConditionWitness(ark, i, act.Tx, i); err != nil {
 			return nil, err
 		}
-		if witness == nil {
-			continue
-		}
-		if err = txutils.SetArkPsbtField(
-			ark, i, txutils.ConditionWitnessField, witness,
-		); err != nil {
+		if err := CopyConditionWitness(checkpoints[i], 0, act.Tx, i); err != nil {
 			return nil, err
 		}
-		if err = txutils.SetArkPsbtField(
-			checkpoints[i], 0, txutils.ConditionWitnessField, witness,
-		); err != nil {
+		if err := copyArkadeTweaks(ark, act.Tx, i); err != nil {
 			return nil, err
 		}
 	}
@@ -254,20 +246,27 @@ func (in *Intent) Forfeits(
 		if vout < 0 {
 			return nil, fmt.Errorf("connector not found for vtxo %s", txin.PreviousOutPoint)
 		}
+		seq, locktime, err := forfeitLocks(in.Tx.Inputs[i].TaprootLeafScript[0].Script)
+		if err != nil {
+			return nil, err
+		}
 		forfeit, err := tree.BuildForfeitTx(
 			[]*wire.OutPoint{
 				&txin.PreviousOutPoint,
 				{Hash: connector.TxHash(), Index: uint32(vout)},
 			},
-			[]uint32{wire.MaxTxInSequenceNum, wire.MaxTxInSequenceNum},
+			[]uint32{seq, wire.MaxTxInSequenceNum},
 			[]*wire.TxOut{in.Tx.Inputs[i].WitnessUtxo, connector.TxOut[vout]},
 			forfeitScript,
-			0,
+			locktime,
 		)
 		if err != nil {
 			return nil, err
 		}
 		forfeit.Inputs[0].TaprootLeafScript = in.Tx.Inputs[i].TaprootLeafScript
+		if err := CopyConditionWitness(forfeit, 0, in.Tx, i); err != nil {
+			return nil, err
+		}
 		raw, err := forfeit.B64Encode()
 		if err != nil {
 			return nil, err
@@ -275,6 +274,16 @@ func (in *Intent) Forfeits(
 		forfeits = append(forfeits, raw)
 	}
 	return forfeits, nil
+}
+
+// CopyConditionWitness sets src input i's condition witness on dst input j: arkd runs the leaf
+// with it wherever it checks that input's signatures.
+func CopyConditionWitness(dst *psbt.Packet, j int, src *psbt.Packet, i int) error {
+	witness, err := txutils.GetArkPsbtConditionWitness(src, i)
+	if err != nil || witness == nil {
+		return err
+	}
+	return txutils.SetArkPsbtField(dst, j, txutils.ConditionWitnessField, witness)
 }
 
 func (in *Intent) boarding(i int) bool  { return i < len(in.Boarding) && in.Boarding[i] }
@@ -290,6 +299,7 @@ func (in *Intent) proof(
 	if err != nil {
 		return nil, fmt.Errorf("build intent proof: %w", err)
 	}
+	proof.UnsignedTx.LockTime = tx.LockTime
 	for i := range proof.Inputs {
 		src := in.Tx.Inputs[max(i-1, 0)] // the message shares input 1's script
 		proof.Inputs[i].TaprootLeafScript = src.TaprootLeafScript
@@ -327,6 +337,18 @@ func (in *Intent) proofInputs() []intent.Input {
 		}
 	}
 	return inputs
+}
+
+// arkd rebuilds the vtxo's nSequence and the forfeit's nLockTime from a CLTV multisig leaf.
+func forfeitLocks(leaf []byte) (sequence, locktime uint32, err error) {
+	closure, err := script.DecodeClosure(leaf)
+	if err != nil {
+		return 0, 0, fmt.Errorf("forfeit leaf: %w", err)
+	}
+	if cltv, ok := closure.(*script.CLTVMultisigClosure); ok {
+		return wire.MaxTxInSequenceNum - 1, uint32(cltv.Locktime), nil
+	}
+	return wire.MaxTxInSequenceNum, 0, nil
 }
 
 // sourcesOf pairs each coin with the transaction that created it, which must pay it exactly.
@@ -518,4 +540,12 @@ func shiftInputs(ext extension.Extension, by uint16) (extension.Extension, error
 
 func hasArkadePacket(ext extension.Extension) bool {
 	return ext.GetPacketByType(arkade.PacketType) != nil
+}
+
+func copyArkadeTweaks(dst, src *psbt.Packet, i int) error {
+	fields, err := txutils.GetArkPsbtFields(src, i, txutils.ArkadeTweakField)
+	if err != nil || len(fields) == 0 {
+		return err
+	}
+	return txutils.SetArkPsbtField(dst, i, txutils.ArkadeTweakField, fields[0])
 }

@@ -18,6 +18,8 @@ import (
 	"github.com/arkade-os/executor/pkg/template/internal/version/v1/schema"
 )
 
+const maxArkadeTweaks = 16
+
 type construction struct {
 	def     *artifact.Definition
 	args    map[string]byteTemplate // flattened constructor name → binding
@@ -36,6 +38,9 @@ type input struct {
 	arguments      []argument              // flattened covenant inputs, ABI order
 	witness        map[string]byteTemplate // non-signature witness items
 	sequence       *lockSpec               // stated nSequence, nil to derive it from the leaf
+	// arkd accepts a leaf naming its key tweaked by a covenant only when the emulator packet runs
+	// that covenant or the input reveals its hash
+	unspentCovenants []string
 }
 
 type argument struct {
@@ -200,15 +205,21 @@ func (c *compiler) spend(in *input, s *schema.Spend) error {
 	if l == nil {
 		return bad("unknown leaf %q", s.Leaf)
 	}
-	// an intent proof carries no locktime
-	if slices.ContainsFunc(l.Asm, isCLTV) && c.t.typ == model.Proof {
+	if slices.ContainsFunc(l.Asm, isCLTV) && c.t.typ == model.Proof && in.onchain {
 		return fmt.Errorf(
-			"%w: leaf %q needs an absolute locktime, which a proof does not set",
+			"%w: leaf %q needs a locktime, which arkd's commitment transaction does not set",
 			failure.ErrUnsupported, l.Name,
 		)
 	}
 	in.function, in.leaf = f.Name, l.Name
 	in.selected, in.selectedLeaf = f, l
+	in.unspentCovenants = unspentCovenants(in.contract.def, f.Name)
+	if n := len(in.unspentCovenants); n > maxArkadeTweaks {
+		return fmt.Errorf(
+			"%w: %d covenants tweak arkd's key besides %q, a spend reveals at most %d",
+			failure.ErrUnsupported, n, f.Name, maxArkadeTweaks,
+		)
+	}
 	var want []artifact.Field
 	if f.Arkade != nil {
 		var err error
@@ -330,9 +341,8 @@ func contractErr(err error) error {
 
 func isCLTV(tok string) bool { return tok == "OP_CHECKLOCKTIMEVERIFY" || tok == "OP_NOP2" }
 
-// checkClosure returns a virtual spend leaf's absolute locktime, nil without one. The emulator
-// accepts only ark-lib closures on a leaf naming its key, and arkd builds a locktime only from a
-// CLTV multisig.
+// The emulator accepts only ark-lib closures on a leaf naming its key, and arkd builds a locktime
+// only from a CLTV multisig.
 func checkClosure(
 	in input,
 	ct *contract.Contract,
@@ -341,9 +351,10 @@ func checkClosure(
 	f := in.contract.def.FindFunction(in.function)
 	l := f.FindLeaf(in.leaf)
 	emulated := slices.ContainsFunc(l.Asm, func(tok string) bool {
-		return strings.HasPrefix(tok, "<EMULATOR_KEY:") || strings.HasPrefix(tok, "<TWEAK:")
+		return asm.Tweaked(tok, asm.EmulatorKey) || asm.Tweaked(tok, asm.OperatorKey) ||
+			strings.HasPrefix(tok, "<TWEAK:")
 	})
-	cltv := typ == model.Virtual && slices.ContainsFunc(l.Asm, isCLTV)
+	cltv := typ != model.Onchain && slices.ContainsFunc(l.Asm, isCLTV)
 	if !emulated && !cltv {
 		return nil, nil
 	}
@@ -386,4 +397,20 @@ func checkSourceScript(in input, s *model.Source, ct *contract.Contract) error {
 		)
 	}
 	return nil
+}
+
+func unspentCovenants(def *artifact.Definition, spent string) []string {
+	var names []string
+	for _, f := range def.Functions {
+		for _, l := range f.Leaves {
+			for _, tok := range l.Asm {
+				fn, ok := asm.TweakedBy(tok, asm.OperatorKey)
+				if ok && fn != spent && !slices.Contains(names, fn) {
+					names = append(names, fn)
+				}
+			}
+		}
+	}
+	slices.Sort(names)
+	return names
 }

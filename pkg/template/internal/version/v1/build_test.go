@@ -550,6 +550,31 @@ func TestBuildErrorsHidePlaintext(t *testing.T) {
 	}
 }
 
+func TestUnspentCovenants(t *testing.T) {
+	fixtures := []struct {
+		name     string
+		template *Template
+		spent    string
+		want     []string
+	}{
+		{name: "the spent covenant", template: arkdRenewal(t), spent: "renew"},
+		{
+			name:     "a covenant the spend does not run",
+			template: arkdRenewal(t), spent: "forfeit", want: []string{"renew"},
+		},
+		{
+			name:     "a covenant tweaking the standalone emulator's key",
+			template: parseFixture(t, "renew.json"), spent: "forfeit",
+		},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			def := f.template.inputs[0].contract.def
+			require.Equal(t, f.want, unspentCovenants(def, f.spent))
+		})
+	}
+}
+
 func assetIn(t *testing.T, vin uint16, n uint64) asset.AssetInput {
 	t.Helper()
 	x, err := asset.NewAssetInput(vin, n)

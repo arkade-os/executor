@@ -2,7 +2,6 @@ package v1
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/arkade-os/executor/pkg/template/artifact"
 	"github.com/arkade-os/executor/pkg/template/internal/asm"
@@ -37,15 +36,13 @@ func keysRequired(def *artifact.Definition) keyRequirements {
 	tokens := func(script []string) {
 		for _, tok := range script {
 			m := asm.Placeholder.FindStringSubmatch(tok)
-			if m == nil {
-				continue
-			}
-			switch name := asm.ServiceKey(m[1]); {
-			case name == asm.OperatorKey:
+			switch {
+			case m != nil && asm.ServiceKey(m[1]) == asm.OperatorKey,
+				asm.Tweaked(tok, asm.OperatorKey):
 				required |= operatorKey
-			case name == asm.BatchCosignerKey:
+			case m != nil && asm.ServiceKey(m[1]) == asm.BatchCosignerKey:
 				required |= batchCosignerKey
-			case strings.HasPrefix(name, asm.EmulatorKey+":"):
+			case asm.Tweaked(tok, asm.EmulatorKey):
 				required |= emulatorKey
 			}
 		}

@@ -25,7 +25,8 @@ test:
 test-daemon: pg
 	go test -count=1 -timeout 15m ./test/daemon/...
 
-## end-to-end against the regtest stack (make regtest-up first)
+## end-to-end against the regtest stack (make regtest-up first); arkd emulates the covenants, so
+## the stack needs an arkd image whose signer does
 test-e2e:
 	go test -tags e2e -v -count=1 -timeout 40m ./test/e2e/...
 

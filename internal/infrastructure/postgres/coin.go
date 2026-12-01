@@ -97,19 +97,6 @@ func (r *CoinRepository) SetScriptStatus(ctx context.Context, script, status str
 	)
 }
 
-func (r *CoinRepository) Move(
-	ctx context.Context, script string, owner delegation.Claim,
-) ([]delegation.Coin, error) {
-	rows, err := r.db.querier.MoveCoins(
-		ctx,
-		queries.MoveCoinsParams{
-			Script: script, Onchain: owner.Onchain, DelegationID: owner.DelegationID,
-			Input: int32(owner.Input),
-		},
-	)
-	return toCoins(rows), err
-}
-
 func (r *CoinRepository) Hold(ctx context.Context, outpoints []string) error {
 	return r.db.querier.HoldCoins(ctx, outpoints)
 }

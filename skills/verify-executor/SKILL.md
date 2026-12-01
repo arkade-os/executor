@@ -59,6 +59,14 @@ If that network is absent, use `make regtest-up` above first. The helper require
 `executor-pg` container exposing Postgres on localhost:5432; it deliberately ignores any ambient
 `EXECUTOR_DATABASE_URL` for its test subprocess.
 
+The e2e daemon runs without `EXECUTOR_EMULATOR_URL`: arkd's signer emulates every covenant, so the
+scenarios use the templates in `templates/` and fixtures whose `<EMULATOR_KEY:fn>` leaves the tests
+rewrite to `<OPERATOR_KEY:fn>`. This needs arkd images whose signer emulates: the Compose defaults
+do, and `ARKD_IMAGE`, `ARKD_WALLET_IMAGE` and `ARKD_SIGNER_IMAGE` select others before
+`make regtest-up`. Four scenarios start the daemon with `EXECUTOR_EMULATOR_URL` and are signed by
+the stack's standalone emulator: `TestStandaloneEmulator*` (an intent, an offchain and an onchain
+transaction) and `TestOnchainExitPaysTheOwnerAfterTheDelay`, whose exit leaf arkd does not cosign.
+
 ## Doctor
 
 Run this read-only check before driving the stack and whenever a run looks unhealthy:
