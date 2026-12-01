@@ -101,6 +101,7 @@ func (a *ark) Info(context.Context) (ports.ArkInfo, error) {
 		ForfeitOutputScript: forfeitScript,
 		Dust:                330,
 		CheckpointTapscript: unroll,
+		UnilateralExitDelay: arklib.RelativeLocktime{Type: arklib.LocktimeTypeBlock, Value: 144},
 		SessionDuration:     a.sessions.duration,
 		IntentFees: arkfee.Config{
 			IntentOffchainInputProgram: a.intentFee, IntentOnchainInputProgram: a.boardingFee,

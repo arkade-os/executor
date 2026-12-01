@@ -138,7 +138,7 @@ func (c *compiler) construction(s *schema.Construction) (*construction, error) {
 		return nil, err
 	}
 	c.t.requiredKeys |= keysRequired(def)
-	flat, err := def.FlatConstructor()
+	flat, err := def.Arguments()
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +264,7 @@ func (c *compiler) spend(in *input, s *schema.Spend) error {
 func (i *Instance) contractOf(
 	c *construction, d *draft, slot int, watch bool,
 ) (*contract.Contract, error) {
-	flat, err := c.def.FlatConstructor()
+	flat, err := c.def.Arguments()
 	if err != nil {
 		return nil, err
 	}

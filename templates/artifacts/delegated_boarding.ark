@@ -1,0 +1,28 @@
+pragma arkade ^0.1.1;
+
+contract DelegatedBoarding(
+  pubkey owner,
+  int boardingExitDelay,
+  bytes32 renewalProgram,
+  int maxFee
+) {
+  @allow(unsigned-spend-path, "the owner delegates boarding, the output pays the renewal program")
+  function board() {
+    require(tx.proof.field("type") == "register");
+    require(tx.proof.field("onchain_output_indexes") == "[]");
+    let funds = this.activeInputIndex - 1;
+    let script = tx.outputs[funds].script;
+    require(script.version == 1);
+    require(script.program == renewalProgram);
+    require(tx.outputs[funds].value + maxFee >= tx.input.current.value);
+  }
+
+  function forfeit(signature ownerSig, signature operatorSig) tapscript {
+    require(checkMultisig([owner, operator], [ownerSig, operatorSig]));
+  }
+
+  function exit(signature ownerSig) tapscript {
+    require(older(boardingExitDelay));
+    require(checkSig(ownerSig, owner));
+  }
+}

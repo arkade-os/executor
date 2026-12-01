@@ -20,6 +20,8 @@ var (
 	HexTok      = regexp.MustCompile(`^0x([0-9a-f]{2})+$`)
 	Splice      = regexp.MustCompile(`^<!([^<>!]+)>$`)
 	Placeholder = regexp.MustCompile(`^<([^<>]+)>$`)
+
+	ChildProgram = regexp.MustCompile(`^<(CONTRACT:[A-Za-z_][A-Za-z0-9_]*\([^()\s]*\))>$`)
 )
 
 func CanonicalBytes(typ string, raw []byte) error {

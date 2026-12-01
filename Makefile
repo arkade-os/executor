@@ -1,8 +1,9 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 BINARY = executord
 LDFLAGS := -s -w -X 'main.Version=$(VERSION)'
+ARKADEC ?= arkadec
 
-.PHONY: build build-all clean test test-daemon test-e2e lint lint-fix fmt deps docker regtest-up regtest-run regtest-down run proto proto-lint pg sqlc migration
+.PHONY: build build-all clean test test-daemon test-e2e lint lint-fix fmt deps docker regtest-up regtest-run regtest-down run proto proto-lint pg sqlc migration artifacts
 
 build:
 	go build -ldflags="$(LDFLAGS)" -o bin/$(BINARY) ./cmd/executord
@@ -18,7 +19,7 @@ clean:
 
 ## unit and repository tests (postgres tests need `make pg`)
 test:
-	go test -race ./internal/... ./cmd/...
+	go test -race ./internal/... ./cmd/... ./templates/...
 	cd pkg/template && go test -race ./...
 
 ## the in-process daemon suite against postgres
@@ -55,6 +56,11 @@ fmt:
 ## sqlc: compile sql queries for postgres
 sqlc:
 	@docker run --rm -v ./internal/infrastructure/postgres:/src -w /src sqlc/sqlc:1.30.0 generate
+
+## artifacts: compile the contracts in templates/artifacts with arkadec (ARKADEC selects the binary)
+artifacts:
+	$(ARKADEC) templates/artifacts/delegated_vtxo.ark -o templates/artifacts/delegated_vtxo.json
+	$(ARKADEC) templates/artifacts/delegated_boarding.ark -o templates/artifacts/delegated_boarding.json
 
 ## migration: create a postgres migration file (e.g. make FILE=add_x migration)
 migration:

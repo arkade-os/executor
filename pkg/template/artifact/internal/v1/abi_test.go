@@ -37,7 +37,7 @@ func TestParse(t *testing.T) {
 	withMetadata := strings.Replace(
 		bare,
 		`{"contractName"`,
-		`{"formatVersion":1.5,"compiler":{"name":"arkade-compiler","version":0.3},"updatedAt":"2026-07-08T00:00:00Z","structs":[],"contractName"`,
+		`{"formatVersion":1.5,"compiler":{"name":"arkade-compiler","version":0.3},"updatedAt":"2026-07-08T00:00:00Z","contracts":{"SingleSig":"sha256:00"},"structs":[],"contractName"`,
 		1,
 	)
 	b, err := Parse([]byte(withMetadata))
@@ -190,6 +190,10 @@ func TestArtifactPlaceholders(t *testing.T) {
 		"<OPERATOR_KEY:>":  false,
 		"<OPERATOR_KEY>":   true,
 		"<SERVER_KEY>":     true,
+
+		"<OPERATOR_EXIT_DELAY>": true,
+		"<SERVER_EXIT_DELAY>":   true,
+		"<CONTRACT:S(<k>)>":     false,
 	} {
 		t.Run(tok, func(t *testing.T) {
 			doc := edited(
@@ -214,6 +218,11 @@ func TestArtifactPlaceholders(t *testing.T) {
 	)
 	_, err = Parse(doc)
 	require.NoError(t, err, "zero is a valid decimal")
+	doc = edited(t, []byte(idDoc), func(m map[string]any) {
+		fnOf(m, 0)["arkade"].(map[string]any)["asm"] = []any{"<OPERATOR_EXIT_DELAY>", "OP_DROP"}
+	})
+	_, err = Parse(doc)
+	require.ErrorIs(t, err, failure.ErrInvalidArtifact, "the exit delay in a covenant")
 }
 
 func TestArtifactTypes(t *testing.T) {
@@ -224,6 +233,8 @@ func TestArtifactTypes(t *testing.T) {
 		"flat name clash": {
 			map[string]any{"name": "a", "type": "S"}, map[string]any{"name": "a.x", "type": "int"},
 		},
+		"exit delay":             {map[string]any{"name": "OPERATOR_EXIT_DELAY", "type": "int"}},
+		"former exit delay name": {map[string]any{"name": "SERVER_EXIT_DELAY", "type": "int"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			doc := edited(t, []byte(idDoc), func(m map[string]any) {
@@ -257,6 +268,62 @@ func TestFlatConstructor(t *testing.T) {
 		},
 		got,
 	)
+
+	d = Definition{ConstructorInputs: []Field{{"to", "ScriptPubKey"}}}
+	got, err = d.FlatConstructor()
+	require.NoError(t, err)
+	require.Equal(t, []Field{{"to.program", "bytes"}, {"to.version", "int"}}, got)
+
+	own := `{"contractName":"C","constructorInputs":[{"name":"to","type":"ScriptPubKey"}],
+	"structs":[{"name":"ScriptPubKey","fields":[{"name":"hash","type":"bytes32"}]}],
+	"functions":[{"name":"f","leaves":[{"name":"l","witness":[],"asm":["<to.hash>","OP_DROP"]}]}]}`
+	a, err := Parse([]byte(own))
+	require.NoError(t, err)
+	got, err = a.Definition.FlatConstructor()
+	require.NoError(t, err)
+	require.Equal(
+		t, []Field{{"to.hash", "bytes32"}}, got,
+		"an artifact written before a struct became native keeps its own",
+	)
+
+	looping := Definition{
+		Structs: []Struct{
+			{Name: "AssetId", Fields: []Field{{"to", "ScriptPubKey"}}},
+			{Name: "ScriptPubKey", Fields: []Field{{"asset", "AssetId"}}},
+		},
+		ConstructorInputs: []Field{{"a", "AssetId"}},
+	}
+	_, err = looping.FlatConstructor()
+	require.ErrorIs(t, err, failure.ErrInvalidArtifact, "own structs that hold each other")
+}
+
+func TestArguments(t *testing.T) {
+	a, err := Parse(edited(t, []byte(idDoc), func(m map[string]any) {
+		fnOf(m, 0)["arkade"].(map[string]any)["asm"] = []any{
+			"<CONTRACT:S(<k>)>", "OP_DROP", "<CONTRACT:S(<n>,7)>", "OP_DROP", "<CONTRACT:S(<k>)>",
+		}
+	}))
+	require.NoError(t, err)
+	got, err := a.Definition.Arguments()
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		[]Field{
+			{"k", "pubkey"}, {"n", "int"},
+			{"CONTRACT:S(<k>)", "bytes32"}, {"CONTRACT:S(<n>,7)", "bytes32"},
+		},
+		got,
+		"the flat constructor, then each child program once",
+	)
+
+	_, err = Parse(edited(t, []byte(idDoc), func(m map[string]any) {
+		m["constructorInputs"] = append(
+			m["constructorInputs"].([]any),
+			map[string]any{"name": "CONTRACT:S(<k>)", "type": "pubkey"},
+		)
+		fnOf(m, 0)["arkade"].(map[string]any)["asm"] = []any{"<CONTRACT:S(<k>)>", "OP_DROP"}
+	}))
+	require.ErrorIs(t, err, failure.ErrInvalidArtifact, "a constructor field of that name")
 }
 
 func TestFlatConstructorCap(t *testing.T) {
@@ -330,12 +397,12 @@ func TestParseArtifactArrayInput(t *testing.T) {
 		"leaves":[{"name":"l","witness":[{"name":"s","type":"signature","encoding":"schnorr-64","injected":true}],
 		"asm":["<OPERATOR_KEY>","OP_CHECKSIGVERIFY","<EMULATOR_KEY:f>","OP_CHECKSIG"]}]}]}`
 	}
-	for _, typ := range []string{"bytes[3]", "signature[3]"} {
+	for _, typ := range []string{"bytes[3]", "signature[3]", "ScriptPubKey", "AssetId"} {
 		a, err := Parse([]byte(doc(typ)))
 		require.NoError(t, err)
 		require.Equal(t, typ, a.Definition.Functions[0].Arkade.Inputs[0].Type)
 	}
-	for _, typ := range []string{"float[3]", "bytes[0]", "bytes[]", "bytes[3][2]"} {
+	for _, typ := range []string{"float[3]", "bytes[0]", "bytes[]", "bytes[3][2]", "Missing"} {
 		_, err := Parse([]byte(doc(typ)))
 		require.ErrorIs(t, err, failure.ErrInvalidArtifact, typ)
 	}

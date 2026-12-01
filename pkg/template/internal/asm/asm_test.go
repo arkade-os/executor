@@ -30,6 +30,8 @@ func TestAssemble(t *testing.T) {
 			return Value{Type: "bytes", Raw: make([]byte, 521)}, nil
 		case "badint":
 			return Value{"int", []byte{0x80}}, nil
+		case "CONTRACT:SingleSig(<owner>)":
+			return Value{Type: "bytes32", Raw: key}, nil
 		}
 		return Value{}, fmt.Errorf("unknown %s", name)
 	}
@@ -78,6 +80,11 @@ func TestAssemble(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, got)
 
+	got, err = Assemble([]string{"<CONTRACT:SingleSig(<owner>)>", "OP_EQUAL"}, lookup)
+	require.NoError(t, err)
+	want, _ = txscript.NewScriptBuilder().AddData(key).AddOp(txscript.OP_EQUAL).Script()
+	require.Equal(t, want, got, "a child program is looked up under its whole placeholder")
+
 	for name, tokens := range map[string][]string{
 		"unknown opcode":    {"OP_NOPE"},
 		"uppercase hex":     {"0xAB"},
@@ -93,6 +100,7 @@ func TestAssemble(t *testing.T) {
 		"long value":        {"<big>"},
 		"bad int value":     {"<badint>"},
 		"empty placeholder": {"<>"},
+		"unknown child":     {"<CONTRACT:Other(<owner>)>"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Assemble(tokens, lookup)

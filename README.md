@@ -36,6 +36,22 @@ the new template and spending its coins to the new address, while its old delega
 renewing as long as `EXECUTOR_EMULATOR_URL` stays set. The `claim` stream ships for the standalone
 emulator only: its leaf is the one of the VHTLC the swap creates.
 
+## Compiler artifacts
+
+An artifact the [Arkade compiler](https://github.com/arkade-os/compiler) writes registers as it
+is: `POST /v1/artifact` takes the JSON `arkadec` produces. The compiler names arkd's signer only,
+so arkd runs the covenants of a compiled contract and a standalone emulator does not. The default
+contracts arkd emulates are compiled from the `.ark` sources in
+[`templates/artifacts/`](templates/artifacts): `make artifacts` compiles them again.
+
+- `<OPERATOR_EXIT_DELAY>`, the `operatorExitDelay` of a contract, is arkd's unilateral exit delay,
+  read from arkd at startup: it is part of the address, like arkd's signer key.
+- `<CONTRACT:Name(<a>,<b>)>`, the program of a contract instantiated with `new Name(a, b)`, is an
+  argument of the contract besides its constructor. A template gives it under the placeholder
+  without its outer brackets, as a `bytes32` or as the program of one of its outputs:
+  `"CONTRACT:SingleSig(<receiver>)": {"program": "payout"}`.
+- A `ScriptPubKey` named `to` is given as `to.program` and `to.version`.
+
 ## Run
 
 ```sh

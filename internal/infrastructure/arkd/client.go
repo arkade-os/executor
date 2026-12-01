@@ -108,6 +108,7 @@ func (c *Client) Info(ctx context.Context) (ports.ArkInfo, error) {
 		IntentFees:          info.Fees.IntentFees,
 		CheckpointTapscript: unroll,
 		SessionDuration:     time.Duration(info.SessionDuration) * time.Second,
+		UnilateralExitDelay: relativeLocktime(info.UnilateralExitDelay),
 	}, nil
 }
 

@@ -21,6 +21,7 @@ type ArkInfo struct {
 	IntentFees          arkfee.Config
 	SessionDuration     time.Duration
 	CheckpointTapscript []byte // the server's unroll leaf every checkpoint output carries
+	UnilateralExitDelay arklib.RelativeLocktime
 }
 
 // Signer is arkd's batch and offchain protocols; psbts pass through base64-encoded.

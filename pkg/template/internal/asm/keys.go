@@ -7,10 +7,13 @@ const (
 	BatchCosignerKey = "BATCH_COSIGNER_KEY"
 	SealingKey       = "SEALING_KEY"
 	EmulatorKey      = "EMULATOR_KEY"
+
+	OperatorExitDelay = "OPERATOR_EXIT_DELAY"
 )
 
 var keyAliases = map[string]string{
 	"SERVER_KEY": OperatorKey, "COSIGNER_KEY": BatchCosignerKey, "ENCRYPTION_KEY": SealingKey,
+	"SERVER_EXIT_DELAY": OperatorExitDelay,
 }
 
 // ServiceKey returns the service key a placeholder name stands for, so that documents written

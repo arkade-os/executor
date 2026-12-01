@@ -257,10 +257,15 @@ func TestDecryptFor(t *testing.T) {
 	key, err := btcec.NewPrivateKey()
 	require.NoError(t, err)
 	pub := key.PubKey()
-	without := NewService(nil, nil, nil, nil, pub, nil, pub, pub, arklib.BitcoinRegTest, Limits{})
+	exitDelay := arklib.RelativeLocktime{Type: arklib.LocktimeTypeBlock, Value: 144}
+	without := NewService(
+		nil, nil, nil, nil, pub, nil, pub, pub, exitDelay, arklib.BitcoinRegTest, Limits{},
+	)
 	require.Nil(t, without.decryptFor("template"))
 
-	s := NewService(nil, nil, nil, nil, pub, key, pub, pub, arklib.BitcoinRegTest, Limits{})
+	s := NewService(
+		nil, nil, nil, nil, pub, key, pub, pub, exitDelay, arklib.BitcoinRegTest, Limits{},
+	)
 	plaintext := []byte("secret")
 	ciphertext, err := ecies.Encrypt(pub, plaintext, "template")
 	require.NoError(t, err)

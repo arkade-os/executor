@@ -74,11 +74,13 @@ var (
 	encodings = []string{"schnorr-64", "raw", "raw-20", "raw-32", "scriptnum"}
 	metadata  = []string{
 		"formatVersion", "source", "compiler", "updatedAt", "fingerprint", "codeHash",
+		"contracts",
 	}
 	builtins = map[string][]Field{
-		"AssetId":  {{"txid", "bytes32"}, {"gidx", "int"}},
-		"Outpoint": {{"txid", "bytes32"}, {"vout", "int"}},
-		"ECPoint":  {{"x", "int"}, {"y", "int"}},
+		"AssetId":      {{"txid", "bytes32"}, {"gidx", "int"}},
+		"Outpoint":     {{"txid", "bytes32"}, {"vout", "int"}},
+		"ECPoint":      {{"x", "int"}, {"y", "int"}},
+		"ScriptPubKey": {{"program", "bytes"}, {"version", "int"}},
 	}
 
 	// ArrayType matches a bounded array type such as bytes32[4].
@@ -145,6 +147,9 @@ func ParseDefinition(v any) (*Definition, error) {
 		if _, dup := names[f.Name]; dup {
 			return nil, invalid("duplicate constructor field %q", f.Name)
 		}
+		if asm.ServiceKey(f.Name) == asm.OperatorExitDelay {
+			return nil, invalid("constructor field %q is reserved", f.Name)
+		}
 		names[f.Name] = f.Type
 	}
 
@@ -152,9 +157,9 @@ func ParseDefinition(v any) (*Definition, error) {
 	if !ok || len(list) == 0 {
 		return nil, invalid("functions must be a non-empty array")
 	}
-	functions := map[string]bool{}
+	functions, structs := map[string]bool{}, d.structNames()
 	for _, e := range list {
-		f, err := parseFunction(e)
+		f, err := parseFunction(e, structs)
 		if err != nil {
 			return nil, err
 		}
@@ -166,12 +171,12 @@ func ParseDefinition(v any) (*Definition, error) {
 	}
 	for _, f := range d.Functions {
 		if f.Arkade != nil {
-			if err := d.checkAsm(f.Arkade.Asm, names); err != nil {
+			if err := d.checkAsm(f.Arkade.Asm, names, true); err != nil {
 				return nil, err
 			}
 		}
 		for _, l := range f.Leaves {
-			if err := d.checkAsm(l.Asm, names); err != nil {
+			if err := d.checkAsm(l.Asm, names, false); err != nil {
 				return nil, err
 			}
 		}
@@ -235,6 +240,28 @@ func (d *Definition) Canonical() map[string]any {
 // FlatConstructor lists the scalar constructor fields: arrays as name.0, structs as name.field.
 func (d *Definition) FlatConstructor() ([]Field, error) { return d.Flatten(d.ConstructorInputs) }
 
+// Arguments lists what an instantiation supplies: the flat constructor, then the witness program
+// of each contract a covenant instantiates, a bytes32 named as its placeholder without the outer
+// brackets.
+func (d *Definition) Arguments() ([]Field, error) {
+	out, err := d.FlatConstructor()
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range d.Functions {
+		if f.Arkade == nil {
+			continue
+		}
+		for _, tok := range f.Arkade.Asm {
+			m := asm.ChildProgram.FindStringSubmatch(tok)
+			if m != nil && !slices.Contains(out, Field{m[1], "bytes32"}) {
+				out = append(out, Field{m[1], "bytes32"})
+			}
+		}
+	}
+	return out, nil
+}
+
 // Flatten lists the scalars of fields in place: arrays by index, structs in field order.
 func (d *Definition) Flatten(fields []Field) ([]Field, error) {
 	var out []Field
@@ -270,12 +297,11 @@ func (d *Definition) Flatten(fields []Field) ([]Field, error) {
 			return nil
 		}
 		fs, ok := builtins[typ]
+		if i := slices.IndexFunc(d.Structs, func(s Struct) bool { return s.Name == typ }); i >= 0 {
+			fs, ok = d.Structs[i].Fields, true
+		}
 		if !ok {
-			i := slices.IndexFunc(d.Structs, func(s Struct) bool { return s.Name == typ })
-			if i < 0 {
-				return invalid("unsupported type %q", typ)
-			}
-			fs = d.Structs[i].Fields
+			return invalid("unsupported type %q", typ)
 		}
 		for _, f := range fs {
 			if err := walk(name+"."+f.Name, f.Type); err != nil {
@@ -309,7 +335,7 @@ func (f *Function) FindLeaf(name string) *Leaf {
 }
 
 // covenant inputs reach the VM on the stack and are never placeholders
-func (d *Definition) checkAsm(tokens []string, names map[string]string) error {
+func (d *Definition) checkAsm(tokens []string, names map[string]string, covenant bool) error {
 	for _, tok := range tokens {
 		if strings.HasPrefix(tok, "OP_") {
 			if _, err := asm.Opcode(tok); err != nil {
@@ -326,6 +352,12 @@ func (d *Definition) checkAsm(tokens []string, names map[string]string) error {
 		if asm.HexTok.MatchString(tok) {
 			continue
 		}
+		if child := asm.ChildProgram.FindStringSubmatch(tok); child != nil {
+			if _, field := names[child[1]]; field || !covenant {
+				return invalid("unsupported child program %q", tok)
+			}
+			continue
+		}
 		p := asm.Placeholder.FindStringSubmatch(tok)
 		if p == nil {
 			return invalid("unsupported token %q", tok)
@@ -334,6 +366,10 @@ func (d *Definition) checkAsm(tokens []string, names map[string]string) error {
 		switch {
 		case asm.ServiceKey(p[1]) == asm.OperatorKey,
 			asm.ServiceKey(p[1]) == asm.BatchCosignerKey:
+		case asm.ServiceKey(p[1]) == asm.OperatorExitDelay:
+			if covenant {
+				return invalid("%q outside a leaf", tok)
+			}
 		case (parts[0] == asm.EmulatorKey || parts[0] == asm.OperatorKey) && len(parts) == 2:
 			if !d.hasCovenant(parts[1]) {
 				return invalid("%q names no function with arkade", tok)
@@ -351,6 +387,17 @@ func (d *Definition) checkAsm(tokens []string, names map[string]string) error {
 		}
 	}
 	return nil
+}
+
+func (d *Definition) structNames() map[string]bool {
+	names := map[string]bool{}
+	for n := range builtins {
+		names[n] = true
+	}
+	for _, s := range d.Structs {
+		names[s.Name] = true
+	}
+	return names
 }
 
 // hasCovenant reports whether function fn exists and runs a covenant.
@@ -380,7 +427,7 @@ func parseStructs(v any) ([]Struct, error) {
 		if s.Name, err = name(m["name"], "struct name"); err != nil {
 			return nil, err
 		}
-		if declared[s.Name] {
+		if slices.ContainsFunc(out, func(o Struct) bool { return o.Name == s.Name }) {
 			return nil, invalid("duplicate struct %q", s.Name)
 		}
 		if s.Fields, err = parseFields(m["fields"], "struct field"); err != nil {
@@ -397,7 +444,7 @@ func parseStructs(v any) ([]Struct, error) {
 	return out, nil
 }
 
-func parseFunction(v any) (*Function, error) {
+func parseFunction(v any, structs map[string]bool) (*Function, error) {
 	m, err := object(
 		failure.ErrInvalidArtifact,
 		v,
@@ -422,7 +469,7 @@ func parseFunction(v any) (*Function, error) {
 			return nil, err
 		}
 		for _, in := range c.Inputs {
-			if !validType(in.Type, nil) {
+			if !validType(in.Type, structs) {
 				return nil, invalid("unsupported arkade input type %q", in.Type)
 			}
 		}

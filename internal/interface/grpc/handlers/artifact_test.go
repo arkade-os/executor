@@ -17,6 +17,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+var testExitDelay = arklib.RelativeLocktime{Type: arklib.LocktimeTypeBlock, Value: 144}
+
 func TestRegisterArtifactThenGet(t *testing.T) {
 	h := testHandler(t, 10)
 	doc := testDocument(t)
@@ -87,7 +89,7 @@ func testHandlerAndStores(
 	operator, emulator, batchCosigner := testKeys(t)
 	svc := delegationapp.NewService(
 		reg, newDelegations(), newStreams(), nil, batchCosigner.PubKey(), nil, operator.PubKey(),
-		emulator.PubKey(), arklib.BitcoinRegTest, limits,
+		emulator.PubKey(), testExitDelay, arklib.BitcoinRegTest, limits,
 	)
 	coins, attempts := newCoins(), newAttempts()
 	execution := executionapp.NewService(

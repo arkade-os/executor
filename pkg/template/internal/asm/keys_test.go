@@ -17,6 +17,8 @@ func TestServiceKey(t *testing.T) {
 		{"sealing", "SEALING_KEY", SealingKey},
 		{"former sealing name", "ENCRYPTION_KEY", SealingKey},
 		{"emulator", "EMULATOR_KEY", EmulatorKey},
+		{"operator exit delay", "OPERATOR_EXIT_DELAY", OperatorExitDelay},
+		{"former operator exit delay name", "SERVER_EXIT_DELAY", OperatorExitDelay},
 		{"variable", "owner", "owner"},
 		{"lower case former name", "server_key", "server_key"},
 	} {
