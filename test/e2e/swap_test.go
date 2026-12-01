@@ -33,7 +33,7 @@ func TestVHTLCClaimIsPrompt(t *testing.T) {
 func TestStreamClaim(t *testing.T) {
 	d := start(t)
 	claim := registerTemplate(t, d, "claim.json")
-	streamActive(t, d, claim)
+	registerStream(t, d, claim)
 
 	swap := newSwap(t, d, claim)
 	swap.sealTerms(t, d, claim, swap.variables["receiver_program"], 10_000)
@@ -48,7 +48,7 @@ func TestStreamClaim(t *testing.T) {
 func TestStreamClaimRefusesASecretSealedToAnotherTemplate(t *testing.T) {
 	d := start(t)
 	claim := registerTemplate(t, d, "claim.json")
-	streamActive(t, d, claim)
+	registerStream(t, d, claim)
 	alice := fundedWallet(t)
 
 	wrong := registerTemplate(t, d, "vhtlc_claim.json")
@@ -70,7 +70,7 @@ func TestStreamClaimRefusesASecretSealedToAnotherTemplate(t *testing.T) {
 func TestStreamClaimEnforcesTheSealedTerms(t *testing.T) {
 	d := start(t)
 	claim := registerTemplate(t, d, "claim.json")
-	streamActive(t, d, claim)
+	registerStream(t, d, claim)
 	alice := fundedWallet(t)
 
 	swap := newSwap(t, d, claim)
@@ -198,14 +198,13 @@ func streamFunding(t *testing.T, d executor, alice testWallet, swap swap) string
 	return funding
 }
 
-func streamActive(t *testing.T, d executor, templateID string) {
+func registerStream(t *testing.T, d executor, templateID string) {
 	t.Helper()
-	require.Eventually(t, func() bool {
-		resp, err := d.admin.ListStreams(t.Context(), &executorv1.ListStreamsRequest{})
-		return err == nil && slices.ContainsFunc(resp.Streams, func(s *executorv1.Stream) bool {
-			return s.TemplateId == templateID && s.Status == "active"
-		})
-	}, 30*time.Second, time.Second, "the stream is not active")
+	resp, err := d.admin.RegisterStream(
+		t.Context(), &executorv1.RegisterStreamRequest{TemplateId: templateID},
+	)
+	require.NoError(t, err)
+	require.Equal(t, "active", resp.Stream.Status)
 }
 
 func streamChild(t *testing.T, d executor) *executorv1.Delegation {

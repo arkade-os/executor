@@ -3,7 +3,7 @@ module github.com/arkade-os/executor/pkg/template
 go 1.27.4
 
 require (
-	github.com/arkade-os/arkd/pkg/ark-lib v0.8.1-0.20261105114752-97386cb3d95c
+	github.com/arkade-os/arkd/pkg/ark-lib v0.8.1-0.20261124152330-e271ff2713c4
 	github.com/arkade-os/emulator/pkg/arkade v0.2.0
 	github.com/btcsuite/btcd/address/v2 v2.0.0
 	github.com/btcsuite/btcd/btcec/v2 v2.5.0
@@ -42,5 +42,3 @@ require (
 	google.golang.org/grpc v1.83.2 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
 )
-
-replace github.com/arkade-os/arkd/pkg/ark-lib => github.com/ArkLabsHQ/arkd/pkg/ark-lib v0.8.1-0.20261126173337-3509f1c89707

@@ -61,10 +61,11 @@ If that network is absent, use `make regtest-up` above first. The helper require
 
 The e2e daemon runs without `EXECUTOR_EMULATOR_URL`: arkd's signer emulates every covenant, so the
 scenarios use the templates in `templates/` and fixtures whose `<EMULATOR_KEY:fn>` leaves the tests
-rewrite to `<OPERATOR_KEY:fn>`. This needs arkd images whose signer emulates, selected with
-`ARKD_IMAGE`, `ARKD_WALLET_IMAGE` and `ARKD_SIGNER_IMAGE` before `make regtest-up`. Three scenarios
-(`TestStandaloneEmulator*`: an intent, an offchain and an onchain transaction) start the daemon with
-`EXECUTOR_EMULATOR_URL` and are signed by the stack's standalone emulator.
+rewrite to `<OPERATOR_KEY:fn>`. This needs arkd images whose signer emulates: the Compose defaults
+do, and `ARKD_IMAGE`, `ARKD_WALLET_IMAGE` and `ARKD_SIGNER_IMAGE` select others before
+`make regtest-up`. Four scenarios start the daemon with `EXECUTOR_EMULATOR_URL` and are signed by
+the stack's standalone emulator: `TestStandaloneEmulator*` (an intent, an offchain and an onchain
+transaction) and `TestOnchainExitPaysTheOwnerAfterTheDelay`, whose exit leaf arkd does not cosign.
 
 ## Doctor
 
