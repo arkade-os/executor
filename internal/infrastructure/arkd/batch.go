@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	// blockExpiryLimit is the first batch expiry arkd gives in seconds rather than blocks.
-	blockExpiryLimit = 512
+	// blockDelayLimit is the first delay arkd gives in seconds rather than blocks.
+	blockDelayLimit = 512
 
 	reopenMin = time.Second
 	reopenMax = 30 * time.Second
@@ -112,13 +112,9 @@ func (r *trees) convert(ev clientlib.BatchEventChannel) ports.BatchEvent {
 		r.vtxoTree, r.connectorTree, r.connectors = nil, nil, nil
 		r.intents.settle(time.Second)
 		r.batch, r.ours = e.Id, r.intents.selected(e.HashedIntentIds)
-		expiry := arklib.RelativeLocktime{
-			Type: arklib.LocktimeTypeBlock, Value: uint32(e.BatchExpiry),
+		return ports.BatchStarted{
+			ID: e.Id, Selected: proofTxids(r.ours), BatchExpiry: relativeLocktime(e.BatchExpiry),
 		}
-		if e.BatchExpiry >= blockExpiryLimit {
-			expiry.Type = arklib.LocktimeTypeSecond
-		}
-		return ports.BatchStarted{ID: e.Id, Selected: proofTxids(r.ours), BatchExpiry: expiry}
 	case clientlib.TreeTxEvent:
 		if e.BatchIndex == 0 {
 			r.vtxoTree = append(r.vtxoTree, e.Node)
@@ -197,4 +193,11 @@ func emit(ctx context.Context, out chan<- ports.BatchEvent, ev ports.BatchEvent)
 	case <-ctx.Done():
 		return false
 	}
+}
+
+func relativeLocktime(delay int64) arklib.RelativeLocktime {
+	if delay >= blockDelayLimit {
+		return arklib.RelativeLocktime{Type: arklib.LocktimeTypeSecond, Value: uint32(delay)}
+	}
+	return arklib.RelativeLocktime{Type: arklib.LocktimeTypeBlock, Value: uint32(delay)}
 }

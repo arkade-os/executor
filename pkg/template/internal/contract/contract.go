@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
 	"github.com/arkade-os/arkd/pkg/ark-lib/script"
 	"github.com/arkade-os/arkd/pkg/ark-lib/txutils"
 	"github.com/arkade-os/emulator/pkg/arkade"
@@ -19,8 +20,12 @@ import (
 	"github.com/btcsuite/btcd/txscript/v2"
 )
 
-// Keys are the service keys a contract is resolved under.
-type Keys struct{ Operator, Emulator, BatchCosigner *btcec.PublicKey }
+// Keys are the service keys a contract is resolved under, and the operator's unilateral exit
+// delay.
+type Keys struct {
+	Operator, Emulator, BatchCosigner *btcec.PublicKey
+	ExitDelay                         arklib.RelativeLocktime
+}
 
 // Contract is a built taproot output and the proofs of its leaves.
 type Contract struct {
@@ -66,6 +71,8 @@ func Build(
 				return asm.Value{}, err
 			}
 			return asm.Value{Type: "bytes32", Raw: schnorr.SerializePubKey(pk)}, nil
+		case asm.ServiceKey(name) == asm.OperatorExitDelay:
+			return exitDelay(keys)
 		case len(parts) == 2 && parts[0] == asm.EmulatorKey:
 			return tweak(c, keys.Emulator, parts[1])
 		case len(parts) == 2 && parts[0] == asm.OperatorKey:
@@ -174,6 +181,18 @@ func batchCosigner(keys Keys) (*btcec.PublicKey, error) {
 		return nil, ErrNoBatchCosigner
 	}
 	return keys.BatchCosigner, nil
+}
+
+// ark-lib pushes a CSV delay as its BIP68 sequence, the form arkd decodes an exit closure from
+func exitDelay(keys Keys) (asm.Value, error) {
+	if keys.ExitDelay.Value == 0 {
+		return asm.Value{}, errors.New("no operator exit delay")
+	}
+	sequence, err := arklib.BIP68Sequence(keys.ExitDelay)
+	if err != nil {
+		return asm.Value{}, fmt.Errorf("operator exit delay: %w", err)
+	}
+	return asm.Value{Type: "int", Raw: asm.ScriptNum(int64(sequence))}, nil
 }
 
 func covenantLookup(keys Keys, args map[string]asm.Value, name string) (asm.Value, error) {

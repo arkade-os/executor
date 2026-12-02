@@ -7,5 +7,7 @@
   "onchain_release.json": "463f33f43551b27e2962b66a6437cc09b301aae651c655f9c6ed80262f060650",
   "counter_seed.json": "49d405b1453e8ba191ed56c8fed70470bae482e071c83dfb3924aa3d6baf4d05",
   "claim.json": "1d96f5350f079c4da23eec920ebf680f509a2e6dd3f67ceb0a37034dd71b88b3",
-  "minimal.json": "5bb02727d649d0d12ba6a36e5355a77b531865199f8943e2c228dcc36ea2c412"
+  "minimal.json": "5bb02727d649d0d12ba6a36e5355a77b531865199f8943e2c228dcc36ea2c412",
+  "compiler_vhtlc_claim.json": "a1ce17a927662405fed3157f09fc1f3bb8d2af151c3fbb9c3d66575d5e9b66e1",
+  "compiler_htlc_claim.json": "cc5624f5854a4ef221754e4fa110ae067264ddbbd20dd75eac9f2609825cc1c3"
 }

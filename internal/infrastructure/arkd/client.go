@@ -6,11 +6,13 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"net"
 	"strings"
 	"time"
 
 	arkv1 "github.com/arkade-os/arkd/api-spec/protobuf/gen/ark/v1"
+	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
 	"github.com/arkade-os/arkd/pkg/ark-lib/tree"
 	clientlib "github.com/arkade-os/arkd/pkg/client-lib"
 	"github.com/arkade-os/arkd/pkg/client-lib/client"
@@ -97,6 +99,10 @@ func (c *Client) Info(ctx context.Context) (ports.ArkInfo, error) {
 	if err != nil {
 		return ports.ArkInfo{}, fmt.Errorf("arkd checkpoint tapscript: %w", err)
 	}
+	exitDelay, err := unilateralExitDelay(info.UnilateralExitDelay)
+	if err != nil {
+		return ports.ArkInfo{}, fmt.Errorf("arkd unilateral exit delay: %w", err)
+	}
 	return ports.ArkInfo{
 		Network: clientlib.NetworkFromString(
 			info.Network,
@@ -108,6 +114,7 @@ func (c *Client) Info(ctx context.Context) (ports.ArkInfo, error) {
 		IntentFees:          info.Fees.IntentFees,
 		CheckpointTapscript: unroll,
 		SessionDuration:     time.Duration(info.SessionDuration) * time.Second,
+		UnilateralExitDelay: exitDelay,
 	}, nil
 }
 
@@ -276,4 +283,11 @@ func parseKey(s string) (*btcec.PublicKey, error) {
 		return nil, err
 	}
 	return btcec.ParsePubKey(raw)
+}
+
+func unilateralExitDelay(delay int64) (arklib.RelativeLocktime, error) {
+	if delay < 0 || delay > math.MaxUint32 {
+		return arklib.RelativeLocktime{}, fmt.Errorf("%d is out of range", delay)
+	}
+	return relativeLocktime(delay), nil
 }

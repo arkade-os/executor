@@ -87,8 +87,9 @@ Order a non-test Go file top to bottom like this.
 - Return errors. Don't add a `panic` to non-test code.
 - Write no comment unless the [Comments](#comments) rules keep it.
 - Never hand-edit generated code in `api-spec/protobuf/gen`, `api-spec/openapi/swagger` or
-  `internal/infrastructure/postgres/sqlc`. Edit the source and regenerate (`make proto`,
-  `make sqlc`).
+  `internal/infrastructure/postgres/sqlc`, nor an artifact in `templates/artifacts` compiled from
+  the `.ark` next to it. Edit the source and regenerate (`make proto`, `make sqlc`,
+  `make artifacts`).
 
 ## Comments
 

@@ -105,7 +105,7 @@ func testStreamAdmin(t *testing.T) (*Admin, string) {
 	require.NoError(t, err)
 	svc := delegationapp.NewService(
 		reg, newDelegations(), newStreams(), nil, batchCosigner.PubKey(), sealing,
-		operator.PubKey(), emulator.PubKey(), arklib.BitcoinRegTest,
+		operator.PubKey(), emulator.PubKey(), testExitDelay, arklib.BitcoinRegTest,
 		delegationapp.Limits{MinDelegationExpiry: time.Hour},
 	)
 	stored, err := reg.RegisterTemplate(t.Context(), []byte(testTemplateDocument(t, "claim.json")))

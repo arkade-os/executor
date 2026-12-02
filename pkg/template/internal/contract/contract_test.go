@@ -97,6 +97,53 @@ func TestBuildCovenantPushesXOnlyPubkey(t *testing.T) {
 	require.Equal(t, want, c.Covenants["pay"])
 }
 
+func TestBuildExitDelay(t *testing.T) {
+	owner := testKey(t, 2)
+	args := map[string]asm.Value{"owner": {Type: "pubkey", Raw: owner.SerializeCompressed()}}
+	def := func(placeholder string) *artifact.Definition {
+		return parseDef(
+			t,
+			`{"contractName":"SingleSig","constructorInputs":[{"name":"owner","type":"pubkey"}],
+		 "functions":[{"name":"unilateral","leaves":[{"name":"unilateral","witness":[],
+		 "asm":["`+placeholder+`","OP_CHECKSEQUENCEVERIFY","OP_DROP","<owner>","OP_CHECKSIG"]}]}]}`,
+		)
+	}
+	for _, f := range []struct {
+		name, placeholder string
+		delay             arklib.RelativeLocktime
+	}{
+		{"blocks", "<OPERATOR_EXIT_DELAY>", arklib.RelativeLocktime{
+			Type: arklib.LocktimeTypeBlock, Value: 144,
+		}},
+		{"seconds", "<OPERATOR_EXIT_DELAY>", arklib.RelativeLocktime{
+			Type: arklib.LocktimeTypeSecond, Value: 86528,
+		}},
+		{"former name", "<SERVER_EXIT_DELAY>", arklib.RelativeLocktime{
+			Type: arklib.LocktimeTypeBlock, Value: 144,
+		}},
+	} {
+		t.Run(f.name, func(t *testing.T) {
+			c, err := Build(def(f.placeholder), args, Keys{ExitDelay: f.delay}, nil)
+			require.NoError(t, err)
+			want, err := (&script.TapscriptsVtxoScript{Closures: []script.Closure{
+				&script.CSVMultisigClosure{
+					MultisigClosure: script.MultisigClosure{PubKeys: []*btcec.PublicKey{owner}},
+					Locktime:        f.delay,
+				},
+			}}).Encode()
+			require.NoError(t, err)
+			require.Equal(t, want, c.Tapscripts)
+		})
+	}
+
+	_, err := Build(def("<OPERATOR_EXIT_DELAY>"), args, Keys{}, nil)
+	require.ErrorIs(t, err, ErrBadLeaf, "no exit delay")
+	_, err = Build(def("<OPERATOR_EXIT_DELAY>"), args, Keys{ExitDelay: arklib.RelativeLocktime{
+		Type: arklib.LocktimeTypeSecond, Value: 513,
+	}}, nil)
+	require.ErrorIs(t, err, ErrBadLeaf, "seconds that are no BIP68 sequence")
+}
+
 func TestBuildRejects(t *testing.T) {
 	keys := Keys{Operator: testKey(t, 1), Emulator: testKey(t, 3)}
 	def := parseDef(t, `{"contractName":"C","constructorInputs":[],"functions":[

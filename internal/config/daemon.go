@@ -70,6 +70,7 @@ func NewDaemon(ctx context.Context, cfg Config) (_ *Daemon, err error) {
 		cfg.SealingKey,
 		arkInfo.SignerPubkey,
 		emulatorKey,
+		arkInfo.UnilateralExitDelay,
 		arkInfo.Network,
 		delegationapp.Limits{
 			MinDelegationExpiry: cfg.MinDelegationExpiry, MaxDelegations: cfg.MaxDelegations,

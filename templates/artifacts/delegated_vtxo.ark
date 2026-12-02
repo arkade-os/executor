@@ -1,0 +1,27 @@
+pragma arkade ^0.1.1;
+
+contract DelegatedVtxo(
+  pubkey owner,
+  int exitDelay,
+  int renewalWindow,
+  int maxFee
+) {
+  @allow(unsigned-spend-path, "the owner delegates renewal, the output keeps its script and assets")
+  function renew() {
+    require(checkTime(this.expiry - renewalWindow));
+    require(tx.proof.field("type") == "register");
+    require(tx.proof.field("onchain_output_indexes") == "[]");
+    let renewed = this.activeInputIndex - 1;
+    require(tx.outputs[renewed].value + maxFee >= tx.input.current.value);
+    require(this.tunnel(renewed, {script: true, value: false, assets: true}));
+  }
+
+  function forfeit(signature ownerSig, signature operatorSig) tapscript {
+    require(checkMultisig([owner, operator], [ownerSig, operatorSig]));
+  }
+
+  function exit(signature ownerSig) tapscript {
+    require(older(exitDelay));
+    require(checkSig(ownerSig, owner));
+  }
+}

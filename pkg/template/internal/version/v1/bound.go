@@ -39,7 +39,7 @@ func (t *Template) Bind(b model.Bindings) (*BoundTemplate, error) {
 		vars: vars,
 		keys: model.Keys{
 			Operator: clone(b.Keys.Operator), Emulator: clone(b.Keys.Emulator),
-			BatchCosigner: clone(b.Keys.BatchCosigner),
+			BatchCosigner: clone(b.Keys.BatchCosigner), ExitDelay: b.Keys.ExitDelay,
 		},
 	}, nil
 }

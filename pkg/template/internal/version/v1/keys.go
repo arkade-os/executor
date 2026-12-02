@@ -15,6 +15,7 @@ const (
 	operatorKey keyRequirements = 1 << iota
 	emulatorKey
 	batchCosignerKey
+	operatorExitDelay
 )
 
 func (t *Template) checkKeys(keys model.Keys) error {
@@ -25,6 +26,8 @@ func (t *Template) checkKeys(keys model.Keys) error {
 		return fmt.Errorf("%w: missing emulator key", failure.ErrUnsupported)
 	case t.requiredKeys&batchCosignerKey != 0 && keys.BatchCosigner == nil:
 		return fmt.Errorf("%w: missing batch cosigner key", failure.ErrUnsupported)
+	case t.requiredKeys&operatorExitDelay != 0 && keys.ExitDelay.Value == 0:
+		return fmt.Errorf("%w: missing operator exit delay", failure.ErrUnsupported)
 	}
 	return nil
 }
@@ -42,6 +45,8 @@ func keysRequired(def *artifact.Definition) keyRequirements {
 				required |= operatorKey
 			case m != nil && asm.ServiceKey(m[1]) == asm.BatchCosignerKey:
 				required |= batchCosignerKey
+			case m != nil && asm.ServiceKey(m[1]) == asm.OperatorExitDelay:
+				required |= operatorExitDelay
 			case asm.Tweaked(tok, asm.EmulatorKey):
 				required |= emulatorKey
 			}

@@ -262,7 +262,8 @@ func delegationService(t *testing.T) *delegationapp.Service {
 	require.NoError(t, err)
 	pub := key.PubKey()
 	return delegationapp.NewService(
-		nil, missingDelegation{}, nil, nil, pub, nil, pub, pub, arklib.BitcoinRegTest,
+		nil, missingDelegation{}, nil, nil, pub, nil, pub, pub,
+		arklib.RelativeLocktime{Type: arklib.LocktimeTypeBlock, Value: 144}, arklib.BitcoinRegTest,
 		delegationapp.Limits{},
 	)
 }

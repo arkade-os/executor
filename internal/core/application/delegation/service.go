@@ -83,8 +83,8 @@ type Instance struct {
 func NewService(
 	registry *registry.Service, delegations delegation.DelegationRepository,
 	streams delegation.StreamRepository, indexer ports.Indexer, batchCosigner *btcec.PublicKey,
-	sealing *btcec.PrivateKey, operator, emulator *btcec.PublicKey, network arklib.Network,
-	limits Limits,
+	sealing *btcec.PrivateKey, operator, emulator *btcec.PublicKey,
+	exitDelay arklib.RelativeLocktime, network arklib.Network, limits Limits,
 ) *Service {
 	s := &Service{
 		registry:    registry,
@@ -94,6 +94,7 @@ func NewService(
 		keys: template.TriggerKeys{
 			Keys: template.Keys{
 				Operator: operator, Emulator: emulator, BatchCosigner: batchCosigner,
+				ExitDelay: exitDelay,
 			},
 		},
 		sealing: sealing,

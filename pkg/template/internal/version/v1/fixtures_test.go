@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -40,6 +41,7 @@ func TestFixtures(t *testing.T) {
 	for _, name := range []string{
 		"renew.json", "board.json", "counter.json", "vhtlc_claim.json", "vhtlc_refund.json",
 		"claim.json", "onchain_release.json", "counter_seed.json", "minimal.json",
+		"compiler_vhtlc_claim.json", "compiler_htlc_claim.json",
 	} {
 		t.Run(name, func(t *testing.T) {
 			tmpl, err := Parse(fixture(t, name), docs)
@@ -153,7 +155,7 @@ func TestRenewalAddress(t *testing.T) {
 			pkScript: masterPkScript,
 		},
 		{
-			name: "arkd's tweaked key alone", template: arkdRenewal(t),
+			name: "arkd's tweaked key alone", template: arkdDefault(t, "renew.json"),
 			params: defaultParams(t), pkScript: arkdRenewalPkScript,
 		},
 	}
@@ -177,8 +179,11 @@ func TestOfflineSpend(t *testing.T) {
 		keys     model.Keys
 	}{
 		{name: "standalone emulator", template: parseFixture(t, "renew.json"), keys: testKeys(t)},
-		{name: "arkd next to a standalone emulator", template: arkdRenewal(t), keys: testKeys(t)},
-		{name: "arkd alone", template: arkdRenewal(t), keys: withoutEmulator},
+		{
+			name:     "arkd next to a standalone emulator",
+			template: arkdDefault(t, "renew.json"), keys: testKeys(t),
+		},
+		{name: "arkd alone", template: arkdDefault(t, "renew.json"), keys: withoutEmulator},
 	}
 	for _, f := range fixtures {
 		t.Run(f.name, func(t *testing.T) {
@@ -237,105 +242,124 @@ func TestRenewalVariableRanges(t *testing.T) {
 
 func TestRenewalCovenant(t *testing.T) {
 	p := defaultParams(t)
-	renewal := parseFixture(t, "renew.json")
-	watch, err := renewal.Instantiate(model.Context{Keys: testKeys(t), Variables: p.vars(t)})
-	require.NoError(t, err)
-	vtxo := sourceWith(t, 100_000)
-	lockTo(vtxo, watch.PkScript(0))
-	vtxo.Expiry = time.Now().Add(time.Minute)
-	vtxo.Assets = []model.Asset{{ID: assetID(9), Amount: 21}}
-	sources := []*model.Source{vtxo}
-	inst, err := renewal.Instantiate(
-		model.Context{Keys: testKeys(t), Variables: p.vars(t), Sources: sources},
-	)
-	require.NoError(t, err)
-	act, err := inst.Build(sources, model.Fee{Dust: 330})
-	require.NoError(t, err)
-	require.Equal(
-		t, watch.PkScript(0), act.Tx.UnsignedTx.TxOut[0].PkScript,
-		"the renewed coin stays at the watched address",
-	)
+	for _, f := range defaultFlavours(t) {
+		t.Run(f.name, func(t *testing.T) {
+			watch, err := f.renew.Instantiate(
+				model.Context{Keys: f.keys, Variables: p.vars(t)},
+			)
+			require.NoError(t, err)
+			vtxo := sourceWith(t, 100_000)
+			lockTo(vtxo, watch.PkScript(0))
+			vtxo.Expiry = time.Now().Add(time.Minute)
+			vtxo.Assets = []model.Asset{{ID: assetID(9), Amount: 21}}
+			sources := []*model.Source{vtxo}
+			inst, err := f.renew.Instantiate(
+				model.Context{Keys: f.keys, Variables: p.vars(t), Sources: sources},
+			)
+			require.NoError(t, err)
+			act, err := inst.Build(sources, model.Fee{Dust: 330})
+			require.NoError(t, err)
+			require.Equal(
+				t, watch.PkScript(0), act.Tx.UnsignedTx.TxOut[0].PkScript,
+				"the renewed coin stays at the watched address",
+			)
 
-	require.NoError(t, runIntent(t, act, sources, 0, nil))
-	cut := func(sats int64) func(*intentCheck) { return func(c *intentCheck) { c.tx.TxOut[0].Value -= sats } }
-	require.NoError(t, runIntent(t, act, sources, 0, cut(1000)), "a fee up to max_fee")
-	require.ErrorContains(
-		t, runIntent(t, act, sources, 0, cut(1001)), "OP_VERIFY failed", "below input - max_fee",
-	)
-	assetsElsewhere := tamper{
-		"assets missing", func(c *intentCheck) { moveAssets(t, c.tx, 1) }, "source assets",
-	}
-	for _, tp := range append(intentTampers(t, 0), assetsElsewhere) {
-		require.ErrorContains(t, runIntent(t, act, sources, 0, tp.edit), tp.reason, tp.name)
-	}
+			require.NoError(t, runIntent(t, act, sources, 0, nil))
+			cut := func(sats int64) func(*intentCheck) {
+				return func(c *intentCheck) { c.tx.TxOut[0].Value -= sats }
+			}
+			require.NoError(t, runIntent(t, act, sources, 0, cut(1000)), "a fee up to max_fee")
+			require.ErrorContains(
+				t, runIntent(t, act, sources, 0, cut(1001)), "OP_VERIFY failed",
+				"below input - max_fee",
+			)
+			assetsElsewhere := tamper{
+				"assets missing", func(c *intentCheck) { moveAssets(t, c.tx, 1) }, "source assets",
+			}
+			for _, tp := range append(intentTampers(t, 0), assetsElsewhere) {
+				require.ErrorContains(
+					t, runIntent(t, act, sources, 0, tp.edit), tp.reason, tp.name,
+				)
+			}
 
-	charged := func(fee string) (*model.Action, error) {
-		return inst.Build(
-			sources, model.Fee{Dust: 330, Intent: arkfee.Config{IntentOffchainInputProgram: fee}},
-		)
+			charged := func(fee string) (*model.Action, error) {
+				return inst.Build(sources, model.Fee{
+					Dust: 330, Intent: arkfee.Config{IntentOffchainInputProgram: fee},
+				})
+			}
+			paid, err := charged("1000.0")
+			require.NoError(t, err)
+			require.EqualValues(t, 99_000, paid.Tx.UnsignedTx.TxOut[0].Value)
+			require.NoError(t, runIntent(t, paid, sources, 0, nil))
+			_, err = charged("1001.0")
+			require.ErrorIs(
+				t, err, failure.ErrIneligible, "the template refuses a fee over max_fee",
+			)
+		})
 	}
-	paid, err := charged("1000.0")
-	require.NoError(t, err)
-	require.EqualValues(t, 99_000, paid.Tx.UnsignedTx.TxOut[0].Value)
-	require.NoError(t, runIntent(t, paid, sources, 0, nil))
-	_, err = charged("1001.0")
-	require.ErrorIs(t, err, failure.ErrIneligible, "the template refuses a fee over max_fee")
 }
 
 func TestBoardingCovenant(t *testing.T) {
-	board := boarded(t)
 	p := defaultParams(t)
-	out := board.act.Tx.UnsignedTx.TxOut[0]
-	require.Equal(
-		t, masterPkScript(t, testKeys(t), p), out.PkScript,
-		"boards into the renewal address of the same variables",
-	)
-	require.NoError(t, runIntent(t, board.act, board.sources, 0, nil))
-	cut := func(sats int64) func(*intentCheck) { return func(c *intentCheck) { c.tx.TxOut[0].Value -= sats } }
-	require.NoError(t, runIntent(t, board.act, board.sources, 0, cut(1000)), "a fee up to max_fee")
-	require.ErrorContains(
-		t, runIntent(t, board.act, board.sources, 0, cut(1001)), "false stack entry",
-		"below input - max_fee",
-	)
-	for _, tp := range intentTampers(t, 0) {
-		switch tp.name {
-		case "too early":
-			continue // an on-chain coin has no expiry
-		case "script":
-			tp.reason = "OP_EQUALVERIFY failed"
-		}
-		require.ErrorContains(
-			t, runIntent(t, board.act, board.sources, 0, tp.edit), tp.reason, tp.name,
-		)
+	for _, f := range defaultFlavours(t) {
+		t.Run(f.name, func(t *testing.T) {
+			board := boarded(t, f.board, f.keys)
+			out := board.act.Tx.UnsignedTx.TxOut[0]
+			require.Equal(
+				t, f.renewalPkScript(t, f.keys, p), out.PkScript,
+				"boards into the renewal address of the same variables",
+			)
+			require.NoError(t, runIntent(t, board.act, board.sources, 0, nil))
+			cut := func(sats int64) func(*intentCheck) {
+				return func(c *intentCheck) { c.tx.TxOut[0].Value -= sats }
+			}
+			require.NoError(
+				t, runIntent(t, board.act, board.sources, 0, cut(1000)), "a fee up to max_fee",
+			)
+			require.ErrorContains(
+				t, runIntent(t, board.act, board.sources, 0, cut(1001)), "false stack entry",
+				"below input - max_fee",
+			)
+			for _, tp := range intentTampers(t, 0) {
+				switch tp.name {
+				case "too early":
+					continue // an on-chain coin has no expiry
+				case "script":
+					tp.reason = "OP_EQUALVERIFY failed"
+				}
+				require.ErrorContains(
+					t, runIntent(t, board.act, board.sources, 0, tp.edit), tp.reason, tp.name,
+				)
+			}
+		})
 	}
 }
 
 func TestBoardingThenRenewal(t *testing.T) {
 	p := defaultParams(t)
-	board := boarded(t)
-	tx := board.act.Tx.UnsignedTx
-	// the settlement leaf keeps output 0: the renewal watch finds it, renewal after renewal
-	for generation := range 2 {
-		vtxo := &model.Source{
-			Outpoint: wire.OutPoint{Hash: tx.TxHash()},
-			Tx:       tx,
-			Amount:   uint64(tx.TxOut[0].Value),
-			Expiry:   time.Now().Add(time.Minute),
-		}
-		inst, err := parseFixture(
-			t, "renew.json",
-		).Instantiate(model.Context{Keys: testKeys(t), Variables: p.vars(t), Sources: []*model.Source{vtxo}})
-		require.NoError(t, err, "generation %d", generation)
-		act, err := inst.Build([]*model.Source{vtxo}, model.Fee{Dust: 330})
-		require.NoError(t, err)
-		require.NoError(
-			t,
-			runIntent(t, act, []*model.Source{vtxo}, 0, nil),
-			"generation %d",
-			generation,
-		)
-		require.Equal(t, tx.TxOut[0].PkScript, act.Tx.UnsignedTx.TxOut[0].PkScript)
-		tx = act.Tx.UnsignedTx
+	for _, f := range defaultFlavours(t) {
+		t.Run(f.name, func(t *testing.T) {
+			tx := boarded(t, f.board, f.keys).act.Tx.UnsignedTx
+			// the settlement leaf keeps output 0: the renewal watch finds it, renewal after renewal
+			for generation := range 2 {
+				vtxo := &model.Source{
+					Outpoint: wire.OutPoint{Hash: tx.TxHash()},
+					Tx:       tx,
+					Amount:   uint64(tx.TxOut[0].Value),
+					Expiry:   time.Now().Add(time.Minute),
+				}
+				sources := []*model.Source{vtxo}
+				inst, err := f.renew.Instantiate(
+					model.Context{Keys: f.keys, Variables: p.vars(t), Sources: sources},
+				)
+				require.NoError(t, err, "generation %d", generation)
+				act, err := inst.Build(sources, model.Fee{Dust: 330})
+				require.NoError(t, err)
+				require.NoError(t, runIntent(t, act, sources, 0, nil), "generation %d", generation)
+				require.Equal(t, tx.TxOut[0].PkScript, act.Tx.UnsignedTx.TxOut[0].PkScript)
+				tx = act.Tx.UnsignedTx
+			}
+		})
 	}
 }
 
@@ -412,6 +436,106 @@ func TestVHTLCClaimCovenant(t *testing.T) {
 	require.NoError(t, claim(nil))
 	require.Error(t, claim(func(o *wire.TxOut) { o.PkScript = otherScript }), "another program")
 	require.Error(t, claim(func(o *wire.TxOut) { o.Value-- }), "one satoshi less")
+}
+
+func TestCompiledVHTLCCovenant(t *testing.T) {
+	receiver := bytes.Repeat([]byte{0x51}, 32)
+	tmpl := parseFixture(t, "compiler_vhtlc_claim.json")
+	instantiate := func(sources []*model.Source) *Instance {
+		inst, err := tmpl.Instantiate(model.Context{
+			Keys: model.Keys{Operator: testKey(t, 3)}, Sources: sources,
+			Variables: map[string][]byte{
+				"sender":                  testKey(t, 4).SerializeCompressed(),
+				"receiver":                testKey(t, 5).SerializeCompressed(),
+				"refund_locktime":         asm.ScriptNum(500_000_001),
+				"unilateral_claim_delay":  asm.ScriptNum(144),
+				"unilateral_refund_delay": asm.ScriptNum(288),
+				"unilateral_refund_without_receiver_delay": asm.ScriptNum(432),
+				"receiver_program":                         receiver,
+				"sender_program":                           bytes.Repeat([]byte{0x52}, 32),
+				"max_fee":                                  asm.ScriptNum(500),
+				"min_claim_value":                          asm.ScriptNum(0),
+				"asset_txid":                               make([]byte, 32),
+				"asset_gidx":                               asm.ScriptNum(0),
+				"min_asset_amount":                         asm.ScriptNum(0),
+				"preimage":                                 bytes.Repeat([]byte{7}, 32),
+			},
+			Decrypt: func(ciphertext []byte) ([]byte, error) { return ciphertext, nil },
+		})
+		require.NoError(t, err)
+		return inst
+	}
+	htlc := sourceWith(t, 100_000)
+	lockTo(htlc, instantiate(nil).PkScript(0))
+	htlc.Assets = []model.Asset{{ID: assetID(9), Amount: 21}}
+	sources := []*model.Source{htlc}
+	act, err := instantiate(sources).Build(sources, model.Fee{Dust: 330})
+	require.NoError(t, err)
+	require.Equal(t, append([]byte{0x51, 0x20}, receiver...), act.Tx.UnsignedTx.TxOut[0].PkScript)
+
+	require.NoError(t, spendEdited(t, act, htlc, nil))
+	require.NoError(
+		t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) { tx.TxOut[0].Value -= 500 }), "max_fee",
+	)
+	require.ErrorContains(
+		t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) { tx.TxOut[0].Value -= 501 }),
+		"OP_VERIFY failed", "a fee above max_fee",
+	)
+	require.ErrorContains(
+		t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) { tx.TxOut[0].PkScript = otherScript }),
+		"OP_EQUALVERIFY failed", "another program",
+	)
+	require.ErrorContains(
+		t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) { moveAssets(t, tx, 1) }),
+		"source assets", "assets sent elsewhere",
+	)
+}
+
+func TestCompiledHTLCCovenant(t *testing.T) {
+	receiver := testKey(t, 5).SerializeCompressed()
+	tmpl := parseFixture(t, "compiler_htlc_claim.json")
+	bindings := model.Bindings{
+		Keys: model.Keys{Operator: testKey(t, 3)},
+		Variables: map[string][]byte{
+			"sender":         testKey(t, 4).SerializeCompressed(),
+			"receiver":       receiver,
+			"refund_time":    asm.ScriptNum(500_000_001),
+			"sender_program": bytes.Repeat([]byte{0x52}, 32),
+			"preimage":       []byte("a preimage of any length"),
+		},
+	}
+	_, err := tmpl.Bind(bindings)
+	require.ErrorIs(t, err, failure.ErrUnsupported, "a leaf names the operator's exit delay")
+
+	bindings.Keys.ExitDelay = arklib.RelativeLocktime{Type: arklib.LocktimeTypeBlock, Value: 144}
+	bound, err := tmpl.Bind(bindings)
+	require.NoError(t, err)
+	runtime := model.Runtime{
+		Decrypt: func(ciphertext []byte) ([]byte, error) { return ciphertext, nil },
+	}
+	watch, err := bound.InputContracts(runtime)
+	require.NoError(t, err)
+	htlc := sourceWith(t, 100_000)
+	lockTo(htlc, watch.PkScript(0))
+	act, err := bound.Build(model.BuildRequest{
+		Sources: []*model.Source{htlc}, Fee: model.Fee{Dust: 330}, Runtime: runtime,
+	})
+	require.NoError(t, err)
+
+	singleSig, err := contract.Build(
+		tmpl.outputs[0].locking.contract.def,
+		map[string]asm.Value{"user": {Type: "pubkey", Raw: receiver}}, bindings.Keys, nil,
+	)
+	require.NoError(t, err)
+	require.Equal(
+		t, singleSig.PkScript, act.Tx.UnsignedTx.TxOut[0].PkScript,
+		"the payout is the receiver's SingleSig, the program the covenant compares",
+	)
+	require.NoError(t, spendEdited(t, act, htlc, nil))
+	require.Error(
+		t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) { tx.TxOut[0].PkScript = otherScript }),
+		"another program",
+	)
 }
 
 func TestNonInteractiveClaimAddress(t *testing.T) {
@@ -645,14 +769,7 @@ func (p renewalParams) vars(t *testing.T) map[string][]byte {
 // keeps, without the batch cosigner check.
 func masterCovenant(t *testing.T, window, maxFee int64) []byte {
 	t.Helper()
-	s, err := txscript.NewScriptBuilder().
-		AddOp(arkade.OP_PUSHEXPIRY).
-		AddInt64(window).AddOp(arkade.OP_SUB).AddOp(arkade.OP_CHECKTIME).AddOp(txscript.OP_VERIFY).
-		AddData([]byte("type")).AddOp(arkade.OP_INSPECTINTENTMESSAGE).AddOp(txscript.OP_VERIFY).
-		AddData([]byte(intent.IntentMessageTypeRegister)).AddOp(arkade.OP_EQUALVERIFY).
-		AddData([]byte("onchain_output_indexes")).
-		AddOp(arkade.OP_INSPECTINTENTMESSAGE).AddOp(txscript.OP_VERIFY).
-		AddData([]byte("[]")).AddOp(arkade.OP_EQUALVERIFY).
+	s, err := registersBeforeExpiry(window).
 		AddOp(arkade.OP_PUSHCURRENTINPUTINDEX).
 		AddOp(arkade.OP_1SUB).
 		AddOp(arkade.OP_INSPECTOUTPUTVALUE).AddInt64(maxFee).AddOp(arkade.OP_ADD).
@@ -668,34 +785,67 @@ func masterCovenant(t *testing.T, window, maxFee int64) []byte {
 	return s
 }
 
+func arkadecCovenant(t *testing.T, window, maxFee int64) []byte {
+	t.Helper()
+	s, err := registersBeforeExpiry(window).
+		AddOp(arkade.OP_PUSHCURRENTINPUTINDEX).AddInt64(1).AddOp(arkade.OP_SUB).
+		AddOp(txscript.OP_DUP).
+		AddOp(arkade.OP_INSPECTOUTPUTVALUE).AddInt64(maxFee).AddOp(arkade.OP_ADD).
+		AddOp(arkade.OP_PUSHCURRENTINPUTINDEX).
+		AddOp(arkade.OP_INSPECTINPUTVALUE).
+		AddOp(arkade.OP_GREATERTHANOREQUAL).AddOp(txscript.OP_VERIFY).
+		AddInt64(arkade.TunnelScriptPubKey | arkade.TunnelAssets).
+		AddInt64(0).AddOp(arkade.OP_TUNNEL).
+		Script()
+	require.NoError(t, err)
+	return s
+}
+
+func registersBeforeExpiry(window int64) *txscript.ScriptBuilder {
+	return txscript.NewScriptBuilder().
+		AddOp(arkade.OP_PUSHEXPIRY).
+		AddInt64(window).AddOp(arkade.OP_SUB).AddOp(arkade.OP_CHECKTIME).AddOp(txscript.OP_VERIFY).
+		AddData([]byte("type")).AddOp(arkade.OP_INSPECTINTENTMESSAGE).AddOp(txscript.OP_VERIFY).
+		AddData([]byte(intent.IntentMessageTypeRegister)).AddOp(arkade.OP_EQUALVERIFY).
+		AddData([]byte("onchain_output_indexes")).
+		AddOp(arkade.OP_INSPECTINTENTMESSAGE).AddOp(txscript.OP_VERIFY).
+		AddData([]byte("[]")).AddOp(arkade.OP_EQUALVERIFY)
+}
+
 // masterPkScript is master's tree around the batch cosigner leaf, with the forfeit leaf of ark's
 // default vtxo script first.
 func masterPkScript(t *testing.T, keys model.Keys, p renewalParams) []byte {
 	t.Helper()
 	cov := masterCovenant(t, p.window, p.maxFee)
 	tweaked := arkade.ComputeArkadeScriptPublicKey(keys.Emulator, arkade.ArkadeScriptHash(cov))
-	return renewalPkScript(t, keys, p, []*btcec.PublicKey{keys.Operator, tweaked})
+	forfeit, exit := ownerClosures(keys, p)
+	return closuresPkScript(
+		t, forfeit, exit,
+		&script.MultisigClosure{PubKeys: []*btcec.PublicKey{keys.Operator, tweaked}},
+	)
 }
 
 func arkdRenewalPkScript(t *testing.T, keys model.Keys, p renewalParams) []byte {
 	t.Helper()
-	cov := masterCovenant(t, p.window, p.maxFee)
+	cov := arkadecCovenant(t, p.window, p.maxFee)
 	tweaked := arkade.ComputeArkadeScriptPublicKey(keys.Operator, arkade.ArkadeScriptHash(cov))
-	return renewalPkScript(t, keys, p, []*btcec.PublicKey{tweaked})
+	forfeit, exit := ownerClosures(keys, p)
+	return closuresPkScript(
+		t, &script.MultisigClosure{PubKeys: []*btcec.PublicKey{tweaked}}, forfeit, exit,
+	)
 }
 
-func renewalPkScript(
-	t *testing.T, keys model.Keys, p renewalParams, renew []*btcec.PublicKey,
-) []byte {
-	t.Helper()
-	vtxo := script.TapscriptsVtxoScript{Closures: []script.Closure{
-		&script.MultisigClosure{PubKeys: []*btcec.PublicKey{p.owner, keys.Operator}},
+func ownerClosures(keys model.Keys, p renewalParams) (forfeit, exit script.Closure) {
+	return &script.MultisigClosure{PubKeys: []*btcec.PublicKey{p.owner, keys.Operator}},
 		&script.CSVMultisigClosure{
 			MultisigClosure: script.MultisigClosure{PubKeys: []*btcec.PublicKey{p.owner}},
 			Locktime:        p.exit,
-		},
-		&script.MultisigClosure{PubKeys: renew},
-	}}
+		}
+}
+
+func closuresPkScript(t *testing.T, closures ...script.Closure) []byte {
+	t.Helper()
+	vtxo := script.TapscriptsVtxoScript{Closures: closures}
 	tapKey, _, err := vtxo.TapTree()
 	require.NoError(t, err)
 	pk, err := script.P2TRScript(tapKey)
@@ -703,13 +853,50 @@ func renewalPkScript(
 	return pk
 }
 
-func arkdRenewal(t *testing.T) *Template {
+type defaultFlavour struct {
+	name            string
+	renew, board    *Template
+	keys            model.Keys
+	renewalPkScript func(*testing.T, model.Keys, renewalParams) []byte
+}
+
+func defaultFlavours(t *testing.T) []defaultFlavour {
 	t.Helper()
-	doc, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "templates", "renew.json"))
+	return []defaultFlavour{
+		{
+			name: "standalone emulator", keys: testKeys(t), renewalPkScript: masterPkScript,
+			renew: parseFixture(t, "renew.json"), board: parseFixture(t, "board.json"),
+		},
+		{
+			name: "arkd", keys: model.Keys{Operator: testKey(t, 3)},
+			renewalPkScript: arkdRenewalPkScript,
+			renew:           arkdDefault(t, "renew.json"), board: arkdDefault(t, "board.json"),
+		},
+	}
+}
+
+func arkdDefault(t *testing.T, name string) *Template {
+	t.Helper()
+	doc, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "templates", name))
 	require.NoError(t, err)
 	tmpl, err := Parse(doc, artifacts(t))
 	require.NoError(t, err)
 	return tmpl
+}
+
+func spendEdited(
+	t *testing.T, act *model.Action, spent *model.Source, edit func(*wire.MsgTx),
+) error {
+	t.Helper()
+	ptx := *act.Tx
+	ptx.UnsignedTx = act.Tx.UnsignedTx.Copy()
+	if edit != nil {
+		edit(ptx.UnsignedTx)
+	}
+	return execute(t, &ptx, prevouts{
+		outs: map[wire.OutPoint]*wire.TxOut{spent.Outpoint: act.Tx.Inputs[0].WitnessUtxo},
+		txs:  map[wire.OutPoint]*wire.MsgTx{spent.Outpoint: spent.Tx},
+	}, 0)
 }
 
 func artifacts(t testing.TB) map[string][]byte {
@@ -810,12 +997,10 @@ func instantiateVHTLC(
 }
 
 // boarded is the boarding of a 100,000-satoshi deposit under defaultParams.
-func boarded(t *testing.T) boundInstance {
+func boarded(t *testing.T, boarding *Template, keys model.Keys) boundInstance {
 	t.Helper()
-	keys := testKeys(t)
 	vars := defaultParams(t).vars(t)
 	vars["boarding_exit_delay"] = asm.ScriptNum(1<<22 | 2) // 1024 seconds, in BIP 68
-	boarding := parseFixture(t, "board.json")
 	watch, err := boarding.Instantiate(model.Context{Keys: keys, Variables: vars})
 	require.NoError(t, err)
 	deposit := sourceWith(t, 100_000)

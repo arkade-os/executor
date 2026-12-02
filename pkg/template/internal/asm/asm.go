@@ -81,7 +81,7 @@ func addToken(b *txscript.ScriptBuilder, tok string, lookup Lookup) error {
 			return fmt.Errorf("%s: %w", tok, err)
 		}
 		b.AddOps(v.Raw)
-	case Placeholder.MatchString(tok):
+	case Placeholder.MatchString(tok), ChildProgram.MatchString(tok):
 		if lookup == nil {
 			return fmt.Errorf("%s: no lookup", tok)
 		}
