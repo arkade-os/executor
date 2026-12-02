@@ -10,7 +10,7 @@
   color-scheme: light dark;
   --paper: #f4f5f7; --surface: #ffffff; --ink: #16181d; --muted: #5f636d; --faint: #989ba4; --line: #e3e5e9; --hover: #f5f6f8;
   --ok: #18794e; --ok-soft: #e3f4ea; --warn: #a35f00; --warn-soft: #fbefd6; --bad: #c4321f; --bad-soft: #fcebe8;
-  --accent: #5b4bdb; --accent-soft: #e9e6fc; --wait: #c9ccd3;
+  --accent: #5b4bdb; --accent-soft: #e9e6fc; --wait: #c9ccd3; --entry: #c2410c; --entry-soft: #fdeee8;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
@@ -18,19 +18,21 @@
   :root {
     --paper: #0d0e11; --surface: #15161a; --ink: #ececf0; --muted: #9a9ca6; --faint: #686a73; --line: #26272d; --hover: #1c1d22;
     --ok: #4cc38a; --ok-soft: #12291d; --warn: #e9a83b; --warn-soft: #33270f; --bad: #f2735f; --bad-soft: #36160f;
-    --accent: #a99bff; --accent-soft: #29254a; --wait: #3a3c44;
+    --accent: #a99bff; --accent-soft: #29254a; --wait: #3a3c44; --entry: #f48a6e; --entry-soft: #3a1a10;
   }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.5 var(--sans); }
-h2 { margin: 0; font-size: 1.1rem; font-weight: 650; line-height: 1.3; }
-h3 { margin: 0 0 .6rem; font-size: .95rem; font-weight: 600; }
+h2 { margin: 0; font-size: 1.25rem; font-weight: 650; line-height: 1.3; letter-spacing: -.01em; }
+h3 { margin: 0 0 .6rem; font-size: 1rem; font-weight: 650; }
 h4 { margin: .9rem 0 .3rem; font-size: .85rem; font-weight: 600; }
 p { margin: .3rem 0; }
-a { color: var(--accent); }
+a { color: var(--accent); text-decoration: none; text-underline-offset: 2px; }
+a:hover, p a, .note a, .aside a { text-decoration: underline; }
 [hidden] { display: none !important; }
-.mono { font-family: var(--mono); font-size: .86em; word-break: break-all; }
+.mono { font-family: var(--mono); font-size: .86em; overflow-wrap: anywhere; }
 .n { font-variant-numeric: tabular-nums; }
+.nowrap { white-space: nowrap; }
 .muted { color: var(--muted); }
 .small { font-size: .8rem; }
 .bad-text { color: var(--bad); }
@@ -38,40 +40,46 @@ a { color: var(--accent); }
 dd { margin: 0; min-width: 0; }
 
 button, select, input, textarea { font: inherit; color: inherit; border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: .25rem .7rem; }
-button, select { cursor: pointer; }
+button, select { cursor: pointer; transition: background-color .12s ease-out, border-color .12s ease-out, transform .1s ease-out; }
 button:hover, select:hover { background: var(--hover); border-color: var(--faint); }
+button:not(.m):not(:disabled):active { transform: scale(.97); }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.danger { color: var(--bad); }
 button:disabled { opacity: .5; cursor: default; }
 button.link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
-button.mini { padding: 0 .4rem; font-size: .72rem; color: var(--muted); }
+button.mini { padding: 0 .35rem; font-size: .72rem; color: var(--faint); background: none; border-color: transparent; }
+button.mini:hover { color: var(--ink); background: var(--hover); border-color: var(--line); }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .seg button { border: 0; border-radius: 0; padding: .15rem .6rem; }
 .seg button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 1.5rem; padding: 0 clamp(1rem, 3vw, 2rem); height: 3.25rem; background: var(--surface); border-bottom: 1px solid var(--line); }
-.brand { font-weight: 650; }
+.brand { display: flex; align-items: center; gap: .5rem; font-weight: 650; letter-spacing: -.01em; }
+.brand::before { content: ""; width: 1.25rem; height: 1.25rem; background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%235b4bdb'/%3E%3Cpath d='M20 7v18m0-4.5a6.5 6.5 0 1 1 0-5' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E"); }
 nav { display: flex; align-self: stretch; gap: .25rem; overflow-x: auto; }
 nav a { display: flex; align-items: center; padding: 0 .75rem; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; white-space: nowrap; }
 nav a:hover { color: var(--ink); }
 nav a[aria-current=page] { color: var(--ink); border-bottom-color: var(--accent); }
 #pulse { margin-left: auto; font-size: .8rem; padding: .1rem .75rem; border-radius: 99px; background: var(--ok-soft); color: var(--ok); white-space: nowrap; }
+#pulse::before { content: ""; display: inline-block; width: .45rem; height: .45rem; margin-right: .4rem; border-radius: 50%; background: currentColor; vertical-align: .08em; }
 #pulse.down { background: var(--bad-soft); color: var(--bad); }
 main { max-width: 76rem; margin: 0 auto; padding: 1.25rem clamp(1rem, 3vw, 2rem) 3rem; }
+.stale { opacity: .5; }
 #error { margin-bottom: 1rem; padding: .6rem .9rem; border-radius: 6px; background: var(--bad-soft); color: var(--bad); }
 
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; margin-bottom: 1rem; }
-.crumb { margin-bottom: .5rem; }
-.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(11rem, 40%), 1fr)); gap: .75rem; margin-bottom: 1rem; }
+.crumb { margin-bottom: .5rem; font-size: .85rem; }
+.crumb a { color: var(--muted); }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin-bottom: 1rem; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 a.stat { color: inherit; text-decoration: none; }
-a.stat:hover { border-color: var(--faint); }
-.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: .7rem 1rem; }
+a.stat:hover { background: var(--hover); text-decoration: none; }
+.stat { display: grid; align-content: start; background: var(--surface); padding: .8rem 1rem .9rem; }
 .stat .label { color: var(--muted); font-size: .78rem; }
-.stat .fig { display: block; font-size: 1.4rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.3; }
-.stat .fig small { font-size: .75rem; font-weight: 400; color: var(--muted); margin-left: .25rem; }
+.stat .fig { font-size: 1.5rem; font-weight: 600; line-height: 1.35; letter-spacing: -.01em; }
+.stat .fig small { font-size: .75rem; font-weight: 400; letter-spacing: 0; color: var(--muted); margin: 0 .5rem 0 .25rem; white-space: nowrap; }
 .stat .sub { font-size: .78rem; color: var(--muted); }
-.stat.alert { border-color: var(--bad); }
+.stat.alert { box-shadow: inset 3px 0 0 var(--bad); }
 .stat.alert .fig { color: var(--bad); }
 
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem; margin-bottom: 1rem; overflow-x: auto; }
@@ -79,23 +87,33 @@ a.stat:hover { border-color: var(--faint); }
 .panel .ph h3 { margin: 0; }
 .panel .ph .aside { color: var(--muted); font-size: .8rem; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); gap: 0 1rem; }
-.note { padding: .55rem .8rem; border-radius: 6px; background: var(--warn-soft); color: var(--warn); margin-bottom: 1rem; }
+.note { padding: .55rem .8rem .55rem .95rem; border-radius: 6px; background: var(--warn-soft); color: var(--warn); margin-bottom: .6rem; box-shadow: inset 3px 0 0 currentColor; }
+.note:has(+ :not(.note)), .note:last-child { margin-bottom: 1rem; }
 .note.bad { background: var(--bad-soft); color: var(--bad); }
 .note.ok { background: var(--ok-soft); color: var(--ok); }
-.explain { color: var(--muted); font-size: .82rem; margin: 0 0 .6rem; }
+.explain { color: var(--muted); font-size: .82rem; margin: 0 0 .6rem; max-width: 84ch; }
 
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: .4rem .55rem; border-bottom: 1px solid var(--line); vertical-align: baseline; }
 th { color: var(--muted); font-size: .76rem; font-weight: 500; white-space: nowrap; }
 tr:last-child td { border-bottom: 0; }
-td.num, th.num { text-align: right; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+th button.sort { position: relative; padding: 0; border: 0; border-radius: 3px; background: none; color: inherit; font-weight: inherit; }
+th button.sort:hover { background: none; color: var(--ink); }
+th button.sort::after { content: "↕"; position: absolute; left: 100%; margin: 0 .25rem; font-size: .7rem; opacity: 0; }
+th.num button.sort::after { left: auto; right: 100%; }
+th button.sort:hover::after, th button.sort:focus-visible::after { opacity: .6; }
+th[aria-sort=ascending] button.sort, th[aria-sort=descending] button.sort { color: var(--ink); }
+th[aria-sort=ascending] button.sort::after { content: "↑"; opacity: 1; }
+th[aria-sort=descending] button.sort::after { content: "↓"; opacity: 1; }
 tr.row { cursor: pointer; }
 tr.row:hover { background: var(--hover); }
 .empty { color: var(--muted); padding: .4rem 0; }
-td details summary { cursor: pointer; }
+td details summary { cursor: pointer; white-space: nowrap; }
+summary::marker { color: var(--faint); }
 td details > table { margin: .4rem 0 .2rem; background: var(--paper); border-radius: 6px; }
 
-.tag { display: inline-block; padding: 0 .45rem; border-radius: 4px; font-size: .74rem; background: var(--hover); color: var(--muted); white-space: nowrap; }
+.tag { display: inline-block; padding: 0 .45rem; border-radius: 4px; font-size: .74rem; font-weight: 500; background: var(--hover); color: var(--muted); white-space: nowrap; }
 .tag.ok { background: var(--ok-soft); color: var(--ok); }
 .tag.warn { background: var(--warn-soft); color: var(--warn); }
 .tag.bad { background: var(--bad-soft); color: var(--bad); }
@@ -109,28 +127,72 @@ dl.facts dt { color: var(--muted); font-size: .76rem; }
 dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1.25rem; margin: 0; }
 dl.kv dt { color: var(--muted); }
 pre.doc { margin: .5rem 0 0; padding: .75rem; max-height: 32rem; overflow: auto; background: var(--paper); border-radius: 6px; font: .8rem/1.45 var(--mono); }
+pre.doc .k { color: var(--accent); }
+pre.doc .t { color: var(--entry); }
+pre.doc .s { color: var(--ok); }
+pre.doc .l { color: var(--warn); }
+pre.doc .c { color: var(--muted); font-style: italic; }
+pre.doc .a { color: var(--muted); }
+pre.doc .d { font-weight: 650; }
 .asm { font: .8rem/1.6 var(--mono); word-break: break-word; }
+.asm .tag, .asm .why { font-family: var(--sans); }
+.asm .why { color: var(--muted); }
 
 .tl { position: relative; height: 4.2rem; margin: .4rem .8rem 1rem; }
 .tl .rail { position: absolute; left: 0; right: 0; top: 1.6rem; height: 2px; background: var(--line); }
-.tl .m { position: absolute; top: 1.6rem; transform: translate(-50%, -50%); width: var(--s); height: var(--s); padding: 0; border-radius: 50%; background: var(--accent-soft); border: 2px solid var(--accent); }
+.tl .m { position: absolute; top: 1.6rem; transform: translate(-50%, -50%); width: var(--s); height: var(--s); padding: 0; border-radius: 50%; background: var(--accent-soft); border: 2px solid var(--accent); box-shadow: 0 0 0 2px var(--surface); }
+.tl .m::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
+.tl .m:hover { background: var(--accent); }
 .tl .m.late { border-color: var(--bad); background: var(--bad-soft); }
+.tl .m.late:hover { background: var(--bad); }
 .tl .m span { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); font-size: .7rem; color: var(--muted); padding-bottom: .1rem; }
 .tl .tick { position: absolute; top: 2.3rem; transform: translateX(-50%); font-size: .7rem; color: var(--faint); white-space: nowrap; }
 .tl .tick::before { content: ""; position: absolute; left: 50%; top: -.45rem; height: .3rem; border-left: 1px solid var(--line); }
 
-.life { position: relative; height: .55rem; border-radius: 99px; background: var(--wait); overflow: hidden; min-width: 8rem; }
+.life { position: relative; height: 8px; border-radius: 99px; background: var(--wait); overflow: hidden; min-width: 8rem; }
 .life i { position: absolute; top: 0; bottom: 0; }
+.life .win { min-width: 3px; }
+.cap .life i { box-sizing: border-box; border-right: 2px solid var(--surface); }
 .legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .75rem; color: var(--muted); margin-top: .5rem; }
 .legend i { display: inline-block; width: .8rem; height: .5rem; border-radius: 2px; margin-right: .3rem; background: var(--wait); }
+.legend .dot { width: .65rem; height: .65rem; border-radius: 50%; border: 2px solid var(--accent); background: var(--accent-soft); vertical-align: -.08em; }
+.legend .dot.late { border-color: var(--bad); background: var(--bad-soft); }
 .life .win, .legend .win { background: var(--ok); opacity: .55; }
 .life .res, .legend .res { background: var(--bad); opacity: .55; }
 .life .b, .legend .b { width: 3px; background: var(--accent); }
 .life .held, .legend .held { background: var(--ok); }
 .life .emptied, .legend .emptied { background: var(--accent); }
 .life .never, .legend .never { background: var(--warn); }
+.txp { container-type: inline-size; margin: .4rem 0 .2rem; }
+.flow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(8rem, 11rem) auto minmax(0, 1fr); align-items: center; gap: .6rem; font-size: .84rem; }
+.flow .group { display: grid; gap: .5rem; min-width: 0; padding: .6rem; border-radius: 10px; background: var(--paper); }
+.flow .gt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; padding: 0 .25rem; font-weight: 600; }
+.flow .gt span { font-weight: 400; font-size: .76rem; color: var(--muted); }
+.flow .coin { display: grid; gap: .35rem; min-width: 0; padding: .55rem .75rem .6rem; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.flow .coin.plain { border-radius: 4px; }
+.flow .coin.spent { border-color: color-mix(in srgb, var(--entry) 45%, transparent); background: var(--entry-soft); }
+.flow .coin.made { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-soft); }
+.flow .ch { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .45rem; }
+.flow .ch b { font: 600 .9em var(--mono); overflow-wrap: anywhere; }
+.flow .ix { color: var(--muted); font-size: .76rem; white-space: nowrap; }
+.flow dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .15rem .7rem; margin: 0; }
+.flow dt { color: var(--muted); font-size: .76rem; padding-top: .08rem; }
+.flow dd { overflow-wrap: anywhere; }
+.ref { padding: 0 .3rem; border-radius: 4px; font: .86em var(--mono); background: var(--entry-soft); color: var(--entry); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--entry) 30%, transparent); }
+.flow .arrow { position: relative; width: 2rem; height: 1px; background: var(--faint); }
+.flow .arrow::after { content: ""; position: absolute; right: 0; top: 50%; width: .4rem; height: .4rem; border: solid var(--faint); border-width: 1px 1px 0 0; transform: translateY(-50%) rotate(45deg); }
+.flow .action { display: grid; grid-template-rows: 1fr auto 1fr; justify-items: center; gap: .5rem; text-align: center; }
+.flow .disc { display: grid; place-content: center; width: 6.5rem; aspect-ratio: 1; padding: .6rem; border-radius: 50%; background: var(--ink); color: var(--surface); font-weight: 650; line-height: 1.25; }
+.flow .about { display: grid; gap: .15rem; align-self: start; color: var(--muted); font-size: .78rem; }
+.flow .about.sends { align-self: end; color: var(--ink); }
+@container (max-width: 50rem) {
+  .flow { grid-template-columns: minmax(0, 1fr); }
+  .flow .arrow { width: 1px; height: 1.5rem; justify-self: center; }
+  .flow .arrow::after { right: auto; left: 50%; top: auto; bottom: 0; transform: translateX(-50%) rotate(135deg); }
+  .flow .action { grid-template: 1fr 1fr / auto minmax(0, 18rem); justify-content: center; justify-items: start; gap: .2rem .9rem; text-align: left; }
+  .flow .disc { grid-row: 1 / 3; }
+}
 .cap { margin-top: .9rem; }
-.cap .life { height: .7rem; }
 
 .stream { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .6rem 1rem; }
 .stream > :first-child { flex: 1 1 24rem; min-width: 0; }
@@ -148,11 +210,16 @@ dialog textarea { min-height: 14rem; font: .8rem/1.4 var(--mono); }
 dialog .actions { display: flex; justify-content: flex-end; gap: .5rem; }
 dialog .msg { color: var(--bad); font-size: .85rem; }
 
-@media (max-width: 640px) {
+@media (prefers-reduced-motion: reduce) { button, select { transition: none; } }
+@media (max-width: 860px) {
   header { flex-wrap: wrap; height: auto; gap: 0 1rem; padding-top: .45rem; }
   nav { order: 3; flex-basis: 100%; }
   nav a { padding: .45rem .6rem; }
   #pulse { max-width: 65vw; overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-width: 640px) {
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .abs { display: none; }
   .panel { padding: .75rem; }
 }
 </style>
@@ -193,10 +260,10 @@ function span(seconds) {
   return `${(s / 86400).toFixed(s < 864000 ? 1 : 0).replace(/\.0$/, '')}d`;
 }
 const rel = (ts) => (!num(ts) ? '-' : num(ts) - now() >= 0 ? `in ${span(num(ts) - now())}` : `${span(now() - num(ts))} ago`);
-const at = (ts) => (num(ts) ? `<span title="${esc(date(ts))}">${esc(rel(ts))}</span>` : '<span class="muted">-</span>');
+const at = (ts) => (num(ts) ? `<span class="nowrap" data-ts="${num(ts)}" title="${esc(date(ts))}">${esc(rel(ts))}</span>` : '<span class="muted">-</span>');
 const tag = (text, kind = '') => (text ? `<span class="tag ${kind}">${esc(text)}</span>` : '');
 const copy = (text, n = 10, href = '') => (!text ? '<span class="muted">-</span>'
-  : `${href ? `<a class="mono" href="${esc(href)}" target="_blank" rel="noopener" title="Open ${esc(text)} in the explorer">${esc(short(text, n))}</a>` : `<span class="mono" title="${esc(text)}">${esc(short(text, n))}</span>`} <button class="mini" data-copy="${esc(text)}">copy</button>`);
+  : `<span class="nowrap">${href ? `<a class="mono" href="${esc(href)}" target="_blank" rel="noopener" title="Open ${esc(text)} in the explorer">${esc(short(text, n))}</a>` : `<span class="mono" title="${esc(text)}">${esc(short(text, n))}</span>`} <button class="mini" data-copy="${esc(text)}">copy</button></span>`);
 const EXPLORERS = {
   bitcoin: { ark: 'https://arkade.space', chain: 'https://mempool.space' },
   mutinynet: { ark: 'https://explorer.mutinynet.arkade.sh', chain: 'https://mutinynet.com' },
@@ -213,13 +280,15 @@ const go = (hash, label) => `<a href="#${esc(hash)}">${label}</a>`;
 
 const CHECKS = {
   db: ['db', 'Postgres'], arkd: ['arkd', 'the Ark operator'], electrum: ['electrum', 'the chain indexer, for onchain coins'],
-  emulator: ['emulator', 'the covenant signer'], loop: ['scheduler', 'runs coins as they come due; fails when work is due and nothing ran'],
+  emulator: ['emulator', 'the standalone emulator, for the leaves naming its key'], loop: ['scheduler', 'runs coins as they come due; fails when work is due and nothing ran'],
 };
+const standalone = () => Boolean(state.info?.emulatorPubkey);
 const checkName = (name) => CHECKS[name]?.[0] || name;
+const checkNote = (name) => (name === 'emulator' && !standalone() ? "arkd's signer, which runs the covenants" : CHECKS[name]?.[1] || '');
 const statusKind = { active: 'ok', cancelled: 'bad', expired: 'warn', done: 'accent', disabled: 'bad', present: 'ok', spent: '' };
 const attemptKind = { succeeded: 'ok', failed: 'bad', submitted: 'warn' };
 
-const state = { info: null, status: null, templates: [], artifacts: [], streams: [], health: [], open: new Set() };
+const state = { info: null, status: null, templates: [], artifacts: [], streams: [], health: [], open: new Set(), sorts: {} };
 
 async function api(path, options = {}) {
   const response = await fetch(`/v1/${path}`, {
@@ -232,47 +301,75 @@ async function api(path, options = {}) {
 const loaders = {
   info: async () => { state.info = await api('info'); },
   status: async () => { state.status = await api(`admin/status`); },
-  // the list leaves documents out: each is fetched once, a template never changes
-  templates: async () => {
-    state.templates = (await api('templates')).templates || [];
-    await Promise.all(state.templates.filter((t) => !parsed.has(t.id)).map(async (t) => {
-      const { template } = await api(`template/${encodeURIComponent(t.id)}`);
-      try { parsed.set(t.id, JSON.parse(template.document || '{}')); } catch { parsed.set(t.id, {}); }
-      documents.set(t.id, template.document || '');
-    }));
+  registry: async () => {
+    const [templates, artifacts] = await Promise.all([api('templates'), api('admin/artifacts')]);
+    state.templates = templates.templates || [];
+    state.artifacts = artifacts.artifacts || [];
+    await Promise.all([fetchMissingDocuments('template', state.templates), fetchMissingDocuments('artifact', state.artifacts)]);
   },
-  artifacts: async () => { state.artifacts = (await api('admin/artifacts')).artifacts || []; },
   streams: async () => { state.streams = (await api('admin/streams')).streams || []; },
   health: async () => { state.health = (await api('admin/health')).entries || []; },
 };
 const load = (...names) => Promise.all(names.map((n) => loaders[n]()));
 
-function fail(error) {
-  $('#error').textContent = error.message;
+function fail(error, stale = false) {
+  $('#error').textContent = stale ? `${error.message}. What is below is the last answer the executor gave.` : error.message;
   $('#error').hidden = false;
 }
 
-const parsed = new Map(), documents = new Map();
-const doc = (t) => (t && parsed.get(t.id)) || {};
+const documents = { template: new Map(), artifact: new Map() }, parsed = { template: new Map(), artifact: new Map() };
+async function fetchMissingDocuments(kind, list) {
+  await Promise.all(list.filter((x) => !documents[kind].has(x.id)).map(async (x) => {
+    const text = (await api(`${kind}/${encodeURIComponent(x.id)}`))[kind].document || '';
+    try { parsed[kind].set(x.id, JSON.parse(text || '{}')); } catch { parsed[kind].set(x.id, {}); }
+    documents[kind].set(x.id, text);
+  }));
+}
+const doc = (t) => (t && parsed.template.get(t.id)) || {};
+const contract = (id) => parsed.artifact.get(id) || {};
 const templateOf = (id) => state.templates.find((t) => t.id === id);
-const artifactName = (a) => { try { return JSON.parse(a.document || '{}').contractName || ''; } catch { return ''; } };
+const triggerRules = (t) => Object.entries(doc(t).delegation?.trigger || {});
+const capturedNames = (t) => new Set(triggerRules(t).flatMap(([, rule]) => Object.keys(rule.capture || {})));
+const sealedNames = (t) => new Set((doc(t).delegation?.sealed || []).map((s) => s.name || s));
+const slotIsOnchain = (t, slot) => (slot.type || (doc(t).type === 'onchain' ? 'onchain' : 'offchain')) === 'onchain';
+const definitionOf = (construction) => { const def = construction?.definition || {}; return def.artifact ? contract(def.artifact) : def; };
+const leavesOf = (definition) => (definition.functions || []).flatMap((f) => (f.leaves || []).map((leaf) => ({ ...leaf, function: f.name, covenant: Boolean(f.arkade) })));
+const spendLeaf = (input) => leavesOf(definitionOf(input.contract)).find((l) => l.function === input.spend?.function && l.name === input.spend?.leaf);
+
+const SIGNERS = {
+  arkd: { tag: 'arkd', who: "arkd's signer", key: '<OPERATOR_KEY:fn>' },
+  emulator: { tag: 'emulator', who: 'the standalone emulator', key: '<EMULATOR_KEY:fn>' },
+};
+const leafSigner = (leaf) => ((leaf?.asm || []).some((tok) => /^<EMULATOR_KEY:/.test(tok)) ? 'emulator' : (leaf?.asm || []).some((tok) => /^<OPERATOR_KEY:/.test(tok)) ? 'arkd' : '');
+const signersOf = (t) => [...new Set((doc(t).inputs || []).map((i) => leafSigner(spendLeaf(i))).filter(Boolean))];
+const signerTag = (signer) => (SIGNERS[signer] ? `<span class="tag" title="${esc(`${SIGNERS[signer].who} runs the covenant and cosigns: the spent leaf names ${SIGNERS[signer].key}`)}">${SIGNERS[signer].tag}</span>` : '');
+const signerTags = (t) => signersOf(t).map(signerTag).join(' ');
+const severalSigners = () => new Set(state.templates.flatMap(signersOf)).size > 1;
+
 function templateKind(t) {
   const d = doc(t);
-  if (d.trigger) return 'stream claim';
-  if ((d.inputs || []).some((i) => i.type === 'onchain')) return 'boarding';
-  return t?.type === 'proof' ? 'renewal' : t?.type === 'virtual' ? 'spend' : 'unknown';
+  if (triggerRules(t).length) return 'stream claim';
+  if (d.type !== 'onchain' && (d.inputs || []).some((i) => slotIsOnchain(t, i))) return 'boarding';
+  return { proof: 'renewal', virtual: 'spend', onchain: 'onchain spend' }[t?.type] || 'unknown';
 }
 function kindOf(d) {
-  if (num(d.streamId)) return 'stream claim';
-  if ((d.inputs || []).some((i) => i.onchain)) return 'boarding';
-  return templateKind(templateOf(d.templateId));
+  const t = templateOf(d.templateId);
+  if (t) return templateKind(t);
+  return num(d.streamId) ? 'stream claim' : (d.inputs || []).some((i) => i.onchain) ? 'boarding' : 'unknown';
 }
-const templateLabel = (id) => { const t = templateOf(id); return `${t ? templateKind(t) : 'template'} <span class="mono muted">${esc(short(id, 6))}</span>`; };
+const kindLabel = (t) => `<span class="nowrap">${esc(templateKind(t))}${severalSigners() ? ` ${signerTags(t)}` : ''}</span>`;
+const kindCell = (d) => { const t = templateOf(d.templateId); return t ? kindLabel(t) : esc(kindOf(d)); };
+const templateLabel = (id) => { const t = templateOf(id); return `${t ? kindLabel(t) : 'template'} <span class="mono muted">${esc(short(id, 6))}</span>`; };
 const templateLink = (id) => go(`registry/template/${id}`, templateLabel(id));
+const optionLabel = (t) => `${templateKind(t)}${severalSigners() && signersOf(t).length ? `, ${signersOf(t).map((x) => SIGNERS[x].tag).join(' + ')}` : ''} ${short(t.id, 6)}`;
 
-const OPS = { 0x75: 'DROP', 0x76: 'DUP', 0x87: 'EQUAL', 0x88: 'EQUALVERIFY', 0x82: 'SIZE', 0x69: 'VERIFY', 0xa8: 'SHA256', 0xa9: 'HASH160', 0xac: 'CHECKSIG',
-  0xad: 'CHECKSIGVERIFY', 0xae: 'CHECKMULTISIG', 0xb1: 'CHECKLOCKTIMEVERIFY', 0xb2: 'CHECKSEQUENCEVERIFY', 0xba: 'CHECKSIGADD', 0xa2: 'GREATERTHANOREQUAL' };
+const OPS = { 0x63: 'IF', 0x64: 'NOTIF', 0x67: 'ELSE', 0x68: 'ENDIF', 0x69: 'VERIFY', 0x6b: 'TOALTSTACK', 0x6c: 'FROMALTSTACK', 0x6d: '2DROP', 0x6e: '2DUP',
+  0x73: 'IFDUP', 0x75: 'DROP', 0x76: 'DUP', 0x77: 'NIP', 0x78: 'OVER', 0x7b: 'ROT', 0x7c: 'SWAP', 0x7d: 'TUCK', 0x82: 'SIZE', 0x87: 'EQUAL', 0x88: 'EQUALVERIFY',
+  0x91: 'NOT', 0x92: '0NOTEQUAL', 0x93: 'ADD', 0x94: 'SUB', 0x9a: 'BOOLAND', 0x9b: 'BOOLOR', 0x9c: 'NUMEQUAL', 0x9d: 'NUMEQUALVERIFY', 0x9f: 'LESSTHAN',
+  0xa0: 'GREATERTHAN', 0xa1: 'LESSTHANOREQUAL', 0xa2: 'GREATERTHANOREQUAL', 0xa5: 'WITHIN', 0xa6: 'RIPEMD160', 0xa8: 'SHA256', 0xa9: 'HASH160', 0xaa: 'HASH256',
+  0xac: 'CHECKSIG', 0xad: 'CHECKSIGVERIFY', 0xae: 'CHECKMULTISIG', 0xb1: 'CHECKLOCKTIMEVERIFY', 0xb2: 'CHECKSEQUENCEVERIFY', 0xba: 'CHECKSIGADD' };
 const bytes = (hex) => Uint8Array.from(String(hex).match(/../g) ?? [], (h) => parseInt(h, 16));
+const hexOf = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 function scriptNum(b) {
   if (!b.length) return 0;
   const v = b.reduceRight((a, x, i) => a * 256 + (i === b.length - 1 ? x & 0x7f : x), 0);
@@ -285,99 +382,205 @@ function keyName(x, variables) {
   const known = [['operator', i.operatorPubkey], ['emulator', i.emulatorPubkey], ['batch cosigner', i.batchCosignerPubkey], ...Object.entries(variables || {})];
   return known.find(([, k]) => k && (k.length === 64 || k.length === 66) && k.slice(-64) === x)?.[0] ?? `key·${x.slice(0, 6)}`;
 }
-function scriptWords(hex, variables) {
-  const b = bytes(hex), out = [];
+function scriptItems(hex) {
+  const b = bytes(hex), items = [];
   for (let i = 0; i < b.length;) {
     const op = b[i++];
     let n = op > 0 && op <= 0x4b ? op : op === 0x4c ? b[i++] : op === 0x4d ? b[i] | (b[i + 1] << 8) : -1;
     if (op === 0x4d) i += 2;
-    if (n < 0) { out.push(op === 0 ? '0' : op >= 0x51 && op <= 0x60 ? String(op - 0x50) : OPS[op] ?? `OP_${op.toString(16)}`); continue; }
-    const data = Array.from(b.slice(i, i + n), (x) => x.toString(16).padStart(2, '0')).join(''); i += n;
-    if (n === 32) { out.push(keyName(data, variables)); continue; }
-    const next = b[i], v = scriptNum(b.slice(i - n, i));
-    if (next === 0xb2) out.push(`after ${bip68(v)}`);
-    else if (next === 0xb1) out.push(v < 500_000_000 ? `from block ${v.toLocaleString()}` : `from ${new Date(v * 1000).toLocaleDateString()}`);
-    else out.push(n <= 8 ? String(v) : short(data, 6));
+    if (n < 0) { items.push({ op }); continue; }
+    items.push({ data: b.slice(i, i + n) }); i += n;
   }
-  return out.join(' ');
+  return items;
 }
+const smallInt = (op) => (op === 0 ? 0 : op >= 0x51 && op <= 0x60 ? op - 0x50 : undefined);
+const itemInt = (item) => (item.data ? scriptNum(item.data) : smallInt(item.op));
+function scriptWords(hex, variables, names = []) {
+  const items = scriptItems(hex);
+  return items.map((item, i) => {
+    if (!item.data) return String(smallInt(item.op) ?? OPS[item.op] ?? `OP_${item.op.toString(16)}`);
+    const next = items[i + 1]?.op, v = scriptNum(item.data);
+    if (next === 0xb2) return `after ${bip68(v)}`;
+    if (next === 0xb1) return v < 500_000_000 ? `from block ${v.toLocaleString()}` : `from ${new Date(v * 1000).toLocaleDateString()}`;
+    if (names[i]) return names[i];
+    if (item.data.length === 32) return keyName(hexOf(item.data), variables);
+    return item.data.length <= 8 ? String(v) : short(hexOf(item.data), 6);
+  }).join(' ');
+}
+
+const SERVICE_NAMES = { OPERATOR_KEY: 'operator', SERVER_KEY: 'operator', EMULATOR_KEY: 'emulator', BATCH_COSIGNER_KEY: 'batch cosigner', COSIGNER_KEY: 'batch cosigner' };
+function placeholderName(token) {
+  const [name, fn] = token.slice(1, -1).split(':');
+  return fn && SERVICE_NAMES[name] ? `${SERVICE_NAMES[name]}·${fn}` : SERVICE_NAMES[name] || name;
+}
+const NO_FIT = -1;
+function countExpectedPushes(items, leaf, expected) {
+  const asm = leaf.asm || [];
+  if (asm.length !== items.length) return NO_FIT;
+  let checked = 0;
+  for (const [i, token] of asm.entries()) {
+    const item = items[i];
+    if (/^-?\d+$/.test(token)) { if (itemInt(item) !== Number(token)) return NO_FIT; continue; }
+    if (/^0x/.test(token)) { if (!item.data || hexOf(item.data) !== token.slice(2)) return NO_FIT; continue; }
+    if (/^OP_\d+$/.test(token)) { if (item.data || smallInt(item.op) !== Number(token.slice(3))) return NO_FIT; continue; }
+    if (/^OP_/.test(token)) { if (item.data || OPS[item.op] !== token.slice(3)) return NO_FIT; continue; }
+    if (!/^<[^!<>]+>$/.test(token) || (!item.data && smallInt(item.op) === undefined)) return NO_FIT;
+    const want = expected(token.slice(1, -1));
+    if (want === undefined) continue;
+    if (!item.data || hexOf(item.data) !== want) return NO_FIT;
+    checked++;
+  }
+  return checked;
+}
+function tapscriptsByLeaf(d, n) {
+  const t = templateOf(d.templateId), input = d.inputs[n], slot = (doc(t).inputs || []).find((i) => i.name === input.name);
+  const scripts = (input.tapscripts || []).map((hex) => ({ hex, items: scriptItems(hex) }));
+  if (!slot) return scripts;
+  const xonly = (key) => (key && (key.length === 64 || key.length === 66) ? key.slice(-64) : undefined);
+  const types = Object.fromEntries((t.params || []).map((p) => [p.name, p.type]));
+  const expected = (name) => {
+    if (SERVICE_NAMES[name] === 'operator') return xonly(state.info?.operatorPubkey);
+    if (SERVICE_NAMES[name] === 'batch cosigner') return xonly(state.info?.batchCosignerPubkey);
+    const bound = /^<([a-z][a-z0-9_]*)>$/.exec(slot.contract?.arguments?.[name] || '')?.[1];
+    return types[bound] === 'pubkey' ? xonly(d.variables?.[bound]) : undefined;
+  };
+  const spent = spendLeaf(slot);
+  const fits = scripts.flatMap((script) => leavesOf(definitionOf(slot.contract)).map((leaf) => ({ script, leaf, fit: countExpectedPushes(script.items, leaf, expected) })))
+    .filter((x) => x.fit !== NO_FIT).sort((a, b) => b.fit - a.fit);
+  const taken = new Set();
+  for (const { script, leaf } of fits) {
+    const id = `${leaf.function}/${leaf.name}`;
+    if (script.leaf || taken.has(id)) continue;
+    taken.add(id);
+    Object.assign(script, { leaf, names: leaf.asm.map((token) => (/^</.test(token) ? placeholderName(token) : '')), spent: leaf.function === spent?.function && leaf.name === spent?.name });
+  }
+  return scripts;
+}
+
 function variable(name, type, hex) {
   if (type !== 'int') return copy(hex, 12);
   const n = scriptNum(bytes(hex));
   const text = /delay/.test(name) ? bip68(n) : /window/.test(name) ? span(n) : /fee/.test(name) ? sats(n) : n.toLocaleString();
   return `<span class="n" title="script number 0x${esc(hex) || '(empty)'}">${esc(text)}</span>`;
 }
+const SEALED_TITLE = "given encrypted to the executor's sealing key";
 function variablesList(variables, templateId) {
-  const types = Object.fromEntries((templateOf(templateId)?.params || []).map((p) => [p.name, p.type]));
+  const t = templateOf(templateId), types = Object.fromEntries((t?.params || []).map((p) => [p.name, p.type])), sealed = sealedNames(t);
   const entries = Object.entries(variables || {});
-  return entries.length ? `<dl class="kv">${entries.map(([k, v]) => `<dt class="mono">${esc(k)}</dt><dd>${variable(k, types[k], v)}</dd>`).join('')}</dl>` : '<p class="empty">No variable.</p>';
+  return entries.length ? `<dl class="kv">${entries.map(([k, v]) => `<dt class="mono">${esc(k)}</dt><dd>${variable(k, types[k], v)}${sealed.has(k) ? ` <span class="tag" title="${SEALED_TITLE}">sealed</span>` : ''}</dd>`).join('')}</dl>` : '<p class="empty">No variable.</p>';
 }
 
-const DAEMON_KEYS = { SEALING_KEY: "this daemon's sealing key", OPERATOR_KEY: "the operator's key", EMULATOR_KEY: "the emulator's key", BATCH_COSIGNER_KEY: "this daemon's batch cosigner key" };
-Object.assign(DAEMON_KEYS, { ENCRYPTION_KEY: DAEMON_KEYS.SEALING_KEY, SERVER_KEY: DAEMON_KEYS.OPERATOR_KEY, COSIGNER_KEY: DAEMON_KEYS.BATCH_COSIGNER_KEY });
+const PLACEHOLDERS = { SEALING_KEY: "the executor's sealing key", OPERATOR_KEY: "the operator's key", EMULATOR_KEY: "the emulator's key", BATCH_COSIGNER_KEY: "the executor's batch cosigner key",
+  OPERATOR_EXIT_DELAY: "arkd's unilateral exit delay, read from arkd at startup" };
+Object.assign(PLACEHOLDERS, { ENCRYPTION_KEY: PLACEHOLDERS.SEALING_KEY, SERVER_KEY: PLACEHOLDERS.OPERATOR_KEY, COSIGNER_KEY: PLACEHOLDERS.BATCH_COSIGNER_KEY, SERVER_EXIT_DELAY: PLACEHOLDERS.OPERATOR_EXIT_DELAY });
+const DECODES = { tlv: 'TLV records', records: 'records', raw: 'raw bytes' };
+const expression = (text) => /^\$\((.*)\)$/s.exec(text || '')?.[1];
 function source(s) {
   if (s === 'output:taptree') return "the matched output's taptree";
   const m = /^tlv:(\d+)$/.exec(s);
-  return m ? `TLV record ${m[1]}` : s === 'body' ? 'the packet body' : s;
+  return m ? `TLV record ${m[1]}` : s === 'raw' ? 'the packet body' : s;
 }
 function value(v, variables) {
+  if (expression(v) !== undefined) return `the result of <span class="mono">${esc(expression(v))}</span>`;
   const m = /^<([A-Za-z_]+)>$/.exec(v || '');
   if (!m) return `<span class="mono">${esc(short(v, 10))}</span>`;
-  if (DAEMON_KEYS[m[1]]) return esc(DAEMON_KEYS[m[1]]);
+  if (PLACEHOLDERS[m[1]]) return esc(PLACEHOLDERS[m[1]]);
   return variables?.[m[1]] !== undefined ? `<span class="mono">${esc(m[1])}</span> = ${copy(variables[m[1]], 8)}` : `the variable <span class="mono">${esc(m[1])}</span>`;
 }
-function describeTrigger(trigger, variables) {
-  if (!trigger) return '<p class="empty">No trigger.</p>';
-  const lines = [`arkd transactions carrying extension packet <b>${esc(trigger.packet)}</b>, read as ${trigger.decode === 'tlv' ? 'TLV records' : 'raw bytes'}`];
-  for (const [s, v] of Object.entries(trigger.require || {})) lines.push(`where ${esc(source(s))} equals ${value(v, variables)}`);
-  if (num(trigger.min_value)) lines.push(`with an output of at least ${esc(sats(trigger.min_value))}`);
-  const captures = Object.entries(trigger.capture || {}).map(([name, c]) => {
-    const from = typeof c === 'string' ? c : c.from;
-    return `<span class="mono">${esc(name)}</span> from ${esc(source(from))}${typeof c === 'object' && c.asm ? ', matched against a script pattern' : ''}`;
-  });
+function describeRule(input, rule, variables, sealed) {
+  const lines = [`arkd transactions whose extension holds packet <b>${esc(rule.packet)}</b>, read as ${DECODES[rule.decode || 'tlv'] || esc(rule.decode)}`];
+  for (const [s, v] of Object.entries(rule.require || {})) lines.push(`where ${esc(source(s))} equals ${value(v, variables)}`);
+  lines.push(`with an output${num(rule.min_value) ? ` of at least ${esc(sats(rule.min_value))}` : ''} for the input <span class="mono">${esc(input)}</span>${rule.all_outputs ? ', the outputs sharing a script counting as one match' : ''}`);
+  if (rule.group) lines.push(`matched together with the other rules holding the same ${esc(source(rule.group))}`);
+  const captures = Object.entries(rule.capture || {}).map(([name, from]) => `<span class="mono">${esc(name)}</span>${sealed.has(name) ? ' (sealed)' : ''} ${
+    expression(from) !== undefined ? `computed by <span class="mono">${esc(expression(from))}</span>` : `from ${esc(source(from))}`}`);
   return `<ul class="listen">${lines.map((l) => `<li>${l}</li>`).join('')}</ul>
-    ${captures.length ? `<p class="small muted" style="margin-top:.4rem">Each match captures ${captures.join(', ')}${num(trigger.expires_after_seconds) ? `, and spawns a delegation that lives ${esc(span(trigger.expires_after_seconds))}` : ''}.</p>` : ''}`;
+    <p class="small muted" style="margin:.4rem 0 .6rem">Each match captures ${captures.join(', ')}, and spawns a delegation that lives ${esc(span(rule.expires_after_seconds))}.</p>`;
+}
+function describeTrigger(t, variables) {
+  const rules = triggerRules(t);
+  return rules.length ? rules.map(([input, rule]) => describeRule(input, rule, variables, sealedNames(t))).join('') : '<p class="empty">No trigger.</p>';
 }
 
+const textOf = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+function sortValue(column, html) {
+  const ts = /data-ts="(\d+)"/.exec(html);
+  if (ts) return ts[1];
+  const text = textOf(html);
+  if (column.num) return text.replace(/[^\d.-]/g, '');
+  return text === '-' ? '' : text.slice(0, 80).toLowerCase();
+}
+function bySortValue(a, b, direction) {
+  if (a === '' || b === '') return (a === '') - (b === '');
+  const x = Number(a), y = Number(b);
+  const order = Number.isNaN(x) || Number.isNaN(y) ? a.localeCompare(b, undefined, { numeric: true }) : x - y;
+  return direction === 'descending' ? -order : order;
+}
 function table(columns, rows, rowAttributes = () => '') {
   if (!rows.length) return '<p class="empty">Nothing here.</p>';
-  const head = columns.map((c) => `<th class="${c.num ? 'num' : ''}">${c.title}</th>`).join('');
-  const body = rows.map((row) => `<tr ${rowAttributes(row)}>${columns.map((c) => `<td class="${c.num ? 'num n' : ''}">${c.cell(row)}</td>`).join('')}</tr>`).join('');
-  return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  const key = columns.map((c) => c.title).join('|'), by = state.sorts[key];
+  const lines = rows.map((row, i) => {
+    const cells = columns.map((c) => String(c.cell(row)));
+    return { row, i, cells, values: cells.map((html, n) => sortValue(columns[n], html)) };
+  });
+  if (by) lines.sort((a, b) => bySortValue(a.values[by.column], b.values[by.column], by.direction));
+  const head = columns.map((c, n) => (c.title
+    ? `<th class="${c.num ? 'num' : ''}" aria-sort="${by?.column === n ? by.direction : 'none'}"><button class="sort" title="Sort by ${esc(textOf(c.title).toLowerCase())}">${c.title}</button></th>` : '<th></th>')).join('');
+  const body = lines.map((l) => `<tr data-i="${l.i}" ${rowAttributes(l.row)}>${columns.map((c, n) => `<td class="${c.num ? 'num n' : ''}" data-v="${l.values[n].replace(/"/g, '&quot;')}">${l.cells[n]}</td>`).join('')}</tr>`).join('');
+  return `<table data-sort="${esc(key)}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+function applySort(sorted) {
+  const by = state.sorts[sorted.dataset.sort], rows = [...sorted.tBodies[0].rows];
+  [...sorted.tHead.rows[0].cells].forEach((th, n) => { if (th.hasAttribute('aria-sort')) th.setAttribute('aria-sort', by?.column === n ? by.direction : 'none'); });
+  rows.sort(by ? (a, b) => bySortValue(a.cells[by.column].dataset.v, b.cells[by.column].dataset.v, by.direction) : (a, b) => a.dataset.i - b.dataset.i);
+  sorted.tBodies[0].append(...rows);
+}
+function sortBy(th) {
+  const key = th.closest('table').dataset.sort, column = th.cellIndex, was = state.sorts[key];
+  const direction = was?.column !== column ? 'ascending' : was.direction === 'ascending' ? 'descending' : '';
+  if (direction) state.sorts[key] = { column, direction }; else delete state.sorts[key];
+  document.querySelectorAll('table[data-sort]').forEach((t) => { if (t.dataset.sort === key) applySort(t); });
 }
 const stat = (label, fig, sub = '', alert = false, hash = '') => `<${hash ? `a href="#${hash}"` : 'div'} class="stat ${alert ? 'alert' : ''}">
   <span class="label">${label}</span><span class="fig">${fig}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</${hash ? 'a' : 'div'}>`;
 
-function renderPulse() {
+function renderPulse(unreachable = false) {
   const down = state.health.filter((e) => !e.healthy), next = (state.status?.batches || [])[0];
-  $('#pulse').className = down.length ? 'down' : '';
-  $('#pulse').textContent = down.length ? `down: ${down.map((e) => checkName(e.name)).join(', ')}`
+  $('#pulse').className = unreachable || down.length ? 'down' : '';
+  $('#pulse').textContent = unreachable ? 'executor unreachable' : down.length ? `down: ${down.map((e) => checkName(e.name)).join(', ')}`
     : next ? `healthy · next batch ${rel(next.at)}, ${count(next.coins, 'coin')}` : 'healthy · no batch planned';
 }
 
-// forecast time scale: log from now, a minute a unit
-function logScale(far) {
-  const k = Math.log1p(far / 60);
-  return (seconds) => Math.max(0, Math.min(100, (Math.log1p(Math.max(seconds, 0) / 60) / k) * 100));
+const HORIZON_IN_LOG_UNITS = 500, SHORTEST_HORIZON = 7200, TICK_GAP = 9, LABEL_GAP = 6;
+function logScaleTo(horizon) {
+  const unit = horizon / HORIZON_IN_LOG_UNITS, k = Math.log1p(HORIZON_IN_LOG_UNITS);
+  return (seconds) => Math.max(0, Math.min(100, (Math.log1p(Math.max(seconds, 0) / unit) / k) * 100));
 }
-const TICKS = [[60, '1m'], [600, '10m'], [3600, '1h'], [21600, '6h'], [86400, '1d'], [259200, '3d'], [604800, '7d']];
+const TICKS = [60, 600, 3600, 21600, 86400, 259200, 604800, 1209600, 2592000, 7776000, 15552000, 31536000];
+const tickLabel = (s) => (s % 86400 ? span(s) : `${s / 86400}d`);
+function ticksWithin(horizon, pct) {
+  let last = 0;
+  return TICKS.filter((s) => s < horizon * 1.05 && pct(s) - last >= TICK_GAP && (last = pct(s)));
+}
 function timeline(batches) {
   if (!batches.length) return '';
-  const t = now(), far = Math.max(num(batches[batches.length - 1].at) - t, 7200), pct = logScale(far);
+  const t = now(), far = Math.max(num(batches[batches.length - 1].at) - t, SHORTEST_HORIZON), pct = logScaleTo(far);
   const big = Math.max(...batches.map((b) => num(b.coins)), 1);
   let labelled = -Infinity;
   const marks = batches.map((b) => {
-    const x = pct(num(b.at) - t), size = 10 + 16 * Math.sqrt(num(b.coins) / big), show = x - labelled >= 6;
+    const x = pct(num(b.at) - t), size = 10 + 16 * Math.sqrt(num(b.coins) / big), show = x - labelled >= LABEL_GAP;
     if (show) labelled = x;
     const late = (b.entries || []).some((e) => num(e.deadline) < num(b.at));
-    return `<button class="m ${late ? 'late' : ''}" style="left:${x}%;--s:${size.toFixed(1)}px" data-batch="${esc(b.at)}" title="${esc(`${rel(b.at)}: ${count(b.coins, 'coin')}, ${sats(b.amount)}`)}">${show ? `<span>${num(b.coins).toLocaleString()}</span>` : ''}</button>`;
+    return `<button class="m ${late ? 'late' : ''}" style="left:${x}%;--s:${size.toFixed(1)}px" data-batch="${esc(b.at)}" title="${esc(`${rel(b.at)}: ${count(b.coins, 'coin')}, ${sats(b.amount)}${late ? ', late' : ''}`)}">${show ? `<span>${num(b.coins).toLocaleString()}</span>` : ''}</button>`;
   }).join('');
-  const ticks = [[0, 'now'], ...TICKS.filter(([s]) => s < far * 1.05)].map(([s, l]) => `<span class="tick" style="left:${pct(s)}%">${l}</span>`).join('');
-  return `<div class="tl" role="img" aria-label="${esc(count(batches.length, 'batch', 'batches'))}"><div class="rail"></div>${marks}${ticks}</div>`;
+  const ticks = [0, ...ticksWithin(far, pct)].map((s) => `<span class="tick" style="left:${pct(s)}%">${s ? tickLabel(s) : 'now'}</span>`).join('');
+  const anyLate = batches.some((b) => (b.entries || []).some((e) => num(e.deadline) < num(b.at)));
+  return `<div class="tl" role="img" aria-label="${esc(count(batches.length, 'batch', 'batches'))} over ${esc(span(far))}"><div class="rail"></div>${marks}${ticks}</div>
+    <div class="legend" style="margin:-.5rem 0 .9rem"><span><i class="dot"></i>a batch, sized by its coins, over the next ${esc(span(far))}</span>${anyLate ? '<span><i class="dot late"></i>carries a coin past its deadline</span>' : ''}</div>`;
 }
 function forecastTable(batches) {
   return table([
-    { title: 'When', cell: (b) => `<details data-at="${esc(b.at)}" ${state.open.has(String(b.at)) ? 'open' : ''}><summary>${at(b.at)} <span class="muted small">${esc(date(b.at))}</span></summary>${table([
+    { title: 'When', cell: (b) => `<details data-at="${esc(b.at)}" ${state.open.has(String(b.at)) ? 'open' : ''}><summary>${at(b.at)} <span class="muted small abs">${esc(date(b.at))}</span></summary>${table([
       { title: 'Delegation', cell: (e) => go(`delegations/${e.delegationId}`, `#${esc(e.delegationId)}`) },
       { title: 'Coins', num: true, cell: (e) => num(e.coins).toLocaleString() },
       { title: 'Amount', num: true, cell: (e) => esc(sats(e.amount)) },
@@ -392,8 +595,8 @@ function forecastTable(batches) {
 }
 
 const CAPS = {
-  clients: { label: 'Registered by clients', env: 'EXECUTOR_MAX_DELEGATIONS', full: 'a registration has to evict delegations that never held a coin, and is refused when none is old enough', refused: ['registration refused', 'registrations refused'] },
-  spawned: { label: 'Spawned by streams', env: 'EXECUTOR_MAX_STREAM_CHILDREN', full: 'a stream match is dropped unless a spawned delegation whose coins are spent can expire', refused: ['stream match dropped', 'stream matches dropped'] },
+  clients: { label: 'Registered by clients', env: 'EXECUTOR_MAX_DELEGATIONS', full: 'a registration drops delegations that never received a coin to make room, and is refused when none is old enough', refused: ['registration refused', 'registrations refused'] },
+  spawned: { label: 'Spawned by streams', env: 'EXECUTOR_MAX_STREAM_CHILDREN', full: 'a match spawns nothing unless a spawned delegation whose coins are spent can expire', refused: ['match refused', 'matches refused'] },
 };
 const fill = (c) => (num(c?.max) ? num(c.active) / num(c.max) : 0);
 const fillKind = (c) => (fill(c) >= 1 ? 'bad' : fill(c) >= 0.8 ? 'warn' : '');
@@ -411,14 +614,14 @@ function capMeter(key, c, parts) {
     <div class="ph"><b>${label}</b><span class="n">${num(c?.active).toLocaleString()}${max ? ` of ${max.toLocaleString()}` : ', no cap'}</span>${max ? tag(percent(c), fillKind(c)) : ''}<span class="aside mono">${env}</span></div>
     ${max ? `<div class="life">${bar}</div>` : ''}
     <div class="legend">${parts.map(([kind, n, text]) => `<span><i class="${kind}"></i>${num(n).toLocaleString()} ${text}</span>`).join('')}
-      <span>${num(c?.evicted).toLocaleString()} evicted to make room, <span class="${num(c?.refused) ? 'bad-text' : ''}">${num(c?.refused).toLocaleString()} refused</span> since start</span></div>
+      <span>${num(c?.evicted).toLocaleString()} dropped to make room, <span class="${num(c?.refused) ? 'bad-text' : ''}">${num(c?.refused).toLocaleString()} refused</span> since start</span></div>
   </div>`;
 }
 
 const views = {
   async overview() {
     const [{ delegations: rows = [] }] = await Promise.all([
-      api('admin/delegations?status=active&limit=200'), load('status', 'health', 'info', 'templates', 'streams'),
+      api('admin/delegations?status=active&limit=200'), load('status', 'health', 'info', 'registry', 'streams'),
     ]);
     const s = state.status, batches = s.batches || [], next = batches[0];
     const failing = rows.filter((r) => r.lastAttempt === 'failed');
@@ -437,15 +640,16 @@ const views = {
         ${stat('Under watch', `${num(s.amount).toLocaleString()}<small>sats</small>`, count(s.coins, 'coin'))}
         ${stat('Active delegations', num(s.active).toLocaleString(), `${count(activeStreams.length, 'stream')} spawning`, false, 'delegations')}
         ${stat('Next batch', next ? esc(rel(next.at)) : 'none', next ? `${esc(count(next.coins, 'coin'))}, ${esc(sats(next.amount))}` : 'no coin due yet')}
-        ${stat('Since start', `${num(s.succeeded).toLocaleString()}<small>ok</small> ${num(s.failed).toLocaleString()}<small>failed</small>`, num(s.templateFailures) ? `${num(s.templateFailures)} charged to templates` : 'attempts ended', num(s.failed) > 0 && num(s.succeeded) === 0)}
+        ${stat('Since start', `${num(s.succeeded).toLocaleString()}<small>ok</small> ${num(s.failed).toLocaleString()}<small>failed</small>`, num(s.templateFailures) ? `${num(s.templateFailures)} count against their template` : 'attempts ended', num(s.failed) > 0 && num(s.succeeded) === 0)}
         ${stat('In hand', `${num(s.queued).toLocaleString()}<small>queued</small> ${num(s.registered).toLocaleString()}<small>at arkd</small>`, 'coins due, waiting for their batch')}
         ${stat('Late', num(s.late).toLocaleString(), 'forecast to miss a deadline', num(s.late) > 0)}
       </div>
 
       <section class="panel"><div class="ph"><h3>Batch forecast</h3>
         <span class="aside">${batches.length ? `${esc(count(batches.length, 'batch', 'batches'))}, ${esc(count(forecastCoins, 'coin'))}, ${esc(sats(forecastAmount))}` : ''}</span></div>
-        <p class="explain">Every coin not yet due, grouped as the loop will batch them: a group runs at its earliest deadline,
-          ${esc(span(s.reserveSeconds))} before that coin expires, and takes every coin due by then. arkd runs a batch every ${esc(span(s.sessionSeconds))}, taking at most ${num(s.maxIntents).toLocaleString()} of our intents.</p>
+        <p class="explain">Every coin not yet due, grouped as the executor will batch them: a group runs at its earliest deadline,
+          ${esc(span(s.reserveSeconds))} before that coin expires, and takes every coin due by then. A coin inside its window is eligible, not late: the executor holds it so that renewals share a batch.
+          arkd runs a batch every ${esc(span(s.sessionSeconds))}, taking at most ${num(s.maxIntents).toLocaleString()} of the executor's intents.</p>
         ${batches.length ? `${timeline(batches)}${forecastTable(batches)}` : `<p class="empty">No coin is waiting to become due.${num(s.nextDue) ? ` The next one is due ${at(s.nextDue)}.` : ''}</p>`}
       </section>
 
@@ -453,16 +657,16 @@ const views = {
         <section class="panel"><div class="ph"><h3>Needs attention</h3><span class="aside">among the ${rows.length} active delegations due soonest</span></div>
           ${failing.length ? table([
             { title: 'Delegation', cell: (r) => go(`delegations/${r.delegation.id}`, `#${esc(r.delegation.id)}`) },
-            { title: 'Kind', cell: (r) => esc(kindOf(r.delegation)) },
+            { title: 'Kind', cell: (r) => kindCell(r.delegation) },
             { title: 'Coins', num: true, cell: (r) => esc(sats(r.amount)) },
             { title: 'Last attempt', cell: () => tag('failed', 'bad') },
           ], failing.slice(0, 10)) : '<p class="note ok" style="margin:0">No active delegation is failing.</p>'}
-          ${disabled.length ? `<p class="small">${go('registry', esc(count(disabled.length, 'template')))} disabled: their delegations run nothing.</p>` : ''}
+          ${disabled.length ? `<p class="small">${go('registry', esc(count(disabled.length, 'template')))} disabled for everyone until enabled again: their delegations run nothing.</p>` : ''}
         </section>
         <section class="panel"><div class="ph"><h3>Coming due</h3><span class="aside">${go('delegations', 'all delegations')}</span></div>
           ${table([
             { title: 'Delegation', cell: (r) => go(`delegations/${r.delegation.id}`, `#${esc(r.delegation.id)}`) },
-            { title: 'Kind', cell: (r) => esc(kindOf(r.delegation)) },
+            { title: 'Kind', cell: (r) => kindCell(r.delegation) },
             { title: 'Coins', num: true, cell: (r) => num(r.coins).toLocaleString() },
             { title: 'Amount', num: true, cell: (r) => esc(sats(r.amount)) },
             { title: 'Due', cell: (r) => at(r.nextDue) },
@@ -471,24 +675,25 @@ const views = {
       </div>
 
       <section class="panel"><div class="ph"><h3>Capacity</h3><span class="aside">active delegations against their caps</span></div>
-        <p class="explain">Registering is free, so the active delegations of each origin are capped. A full cap makes room among those serving no coin,
-          a hundred at a time, and refuses the registration when none qualifies. A delegation holding an unspent coin is never removed.</p>
-        ${capMeter('clients', cap.clients, [['held', held, 'hold a coin'], ['emptied', num(cap.clients?.active) - held - never, 'held coins, all spent'], ['never', never, 'never held a coin']])}
+        <p class="explain">Registering is free, so the active delegations of each origin are capped. A full cap drops those serving no coin,
+          a hundred at a time, and refuses the registration when none qualifies. A delegation holding an unspent coin is never dropped.</p>
+        ${capMeter('clients', cap.clients, [['held', held, 'hold a coin'], ['emptied', num(cap.clients?.active) - held - never, 'received coins, all spent'], ['never', never, 'never received a coin']])}
         ${capMeter('spawned', cap.spawned, [['emptied', cap.spawned?.active, 'active']])}
       </section>
 
-      <section class="panel"><div class="ph"><h3>Daemon</h3><span class="aside">${esc(state.info?.network)} · ${esc(state.info?.version)} · tip ${num(s.tipHeight).toLocaleString()}</span></div>
+      <section class="panel"><div class="ph"><h3>Executor</h3><span class="aside">${esc(state.info?.network)} · ${esc(state.info?.version)} · tip ${num(s.tipHeight).toLocaleString()}</span></div>
         <div class="cols">
           <dl class="kv">
             <dt>Batch session</dt><dd>every ${esc(span(s.sessionSeconds))}, at most ${num(s.maxIntents).toLocaleString()} intents</dd>
-            <dt>Expiry reserve</dt><dd>${esc(span(s.reserveSeconds))}</dd>
+            <dt>Reserve</dt><dd>a coin enters a batch ${esc(span(s.reserveSeconds))} before it expires at the latest</dd>
             <dt>Batch cosigner key</dt><dd>${copy(state.info?.batchCosignerPubkey)}</dd>
+            <dt>Covenants run by</dt><dd>${standalone() ? "arkd's signer, and the standalone emulator for the leaves naming its key" : "arkd's signer"}</dd>
             <dt>Operator key</dt><dd>${copy(state.info?.operatorPubkey)}</dd>
-            <dt>Emulator key</dt><dd>${copy(state.info?.emulatorPubkey)}</dd>
+            ${standalone() ? `<dt>Emulator key</dt><dd>${copy(state.info.emulatorPubkey)}</dd>` : ''}
             <dt>Sealing key</dt><dd>${copy(state.info?.sealingPubkey)}</dd>
           </dl>
           ${table([
-            { title: 'Dependency', cell: (e) => `${esc(checkName(e.name))}<div class="small muted">${esc(CHECKS[e.name]?.[1] || '')}</div>` },
+            { title: 'Dependency', cell: (e) => `${esc(checkName(e.name))}<div class="small muted">${esc(checkNote(e.name))}</div>` },
             { title: 'State', cell: (e) => (e.healthy ? tag('ok', 'ok') : tag('down', 'bad')) },
             { title: 'Error', cell: (e) => `<span class="mono">${esc(e.error)}</span>` },
           ], state.health)}
@@ -501,12 +706,12 @@ const views = {
   },
 
   async streams(id) {
-    await load('streams', 'templates', 'info');
+    await load('streams', 'registry', 'info');
     return id ? streamDetail(id) : streamList();
   },
 
   async registry(kind, id) {
-    await load('templates', 'artifacts', 'streams');
+    await load('registry', 'streams', 'info');
     if (kind === 'template' && id) return templateDetail(id);
     if (kind === 'artifact' && id) return artifactDetail(id);
     return registryHome();
@@ -515,14 +720,14 @@ const views = {
 
 const listState = { status: 'active', templateId: '', streamId: '', rows: [], cursor: '' };
 async function delegationList() {
-  await load('templates', 'streams', 'info');
+  await load('registry', 'streams', 'info');
   const st = listState;
   view.innerHTML = `
     <div class="head"><h2>Delegations</h2><span class="spacer"></span>
       <form id="find" class="toolbar" style="margin:0"><input name="q" placeholder="#id or address" size="28"><button>Open</button></form></div>
     <div class="toolbar">
       <label>Status <select id="f-status">${['', 'active', 'cancelled', 'expired', 'done'].map((s) => `<option value="${s}" ${s === st.status ? 'selected' : ''}>${s || 'any'}</option>`).join('')}</select></label>
-      <label>Template <select id="f-template"><option value="">any</option>${state.templates.map((t) => `<option value="${esc(t.id)}" ${t.id === st.templateId ? 'selected' : ''}>${esc(templateKind(t))} ${esc(short(t.id, 6))}</option>`).join('')}</select></label>
+      <label>Template <select id="f-template"><option value="">any</option>${state.templates.map((t) => `<option value="${esc(t.id)}" ${t.id === st.templateId ? 'selected' : ''}>${esc(optionLabel(t))}</option>`).join('')}</select></label>
       <label>Spawned by <select id="f-stream"><option value="">any</option>${state.streams.map((x) => `<option value="${esc(x.id)}" ${String(x.id) === st.streamId ? 'selected' : ''}>stream #${esc(x.id)}</option>`).join('')}</select></label>
       <span class="spacer"></span><span class="muted small" id="shown"></span>
     </div>
@@ -545,7 +750,7 @@ async function delegationList() {
       $('#shown').textContent = `${st.rows.length.toLocaleString()}${st.cursor ? '+' : ''} shown, by earliest due coin, those without coins last`;
       $('#rows').innerHTML = table([
         { title: 'ID', cell: (s) => `#${esc(s.delegation.id)}` },
-        { title: 'Kind', cell: (s) => esc(kindOf(s.delegation)) },
+        { title: 'Kind', cell: (s) => kindCell(s.delegation) },
         { title: 'Inputs', cell: (s) => (s.delegation.inputs || []).map((i) => tx(i.address, 6)).join('<br>') || '<span class="muted">-</span>' },
         { title: 'Status', cell: (s) => tag(s.delegation.status, statusKind[s.delegation.status]) },
         { title: 'Coins', num: true, cell: (s) => num(s.coins).toLocaleString() },
@@ -572,7 +777,7 @@ function lifeBar(c, batchAt, reserve) {
   const deadline = Math.max(num(c.due), dies - reserve);
   return `<div class="life" title="${esc(`due ${rel(c.due)}, deadline ${rel(deadline)}, expires ${rel(dies)}`)}">
     <i class="win" style="left:${pct(num(c.due))}%;width:${pct(deadline) - pct(num(c.due))}%"></i>
-    <i class="res" style="left:${pct(deadline)}%;right:0"></i>
+    <i class="res" style="left:min(${pct(deadline)}%, 100% - 3px);right:0"></i>
     ${batchAt ? `<i class="b" style="left:${pct(batchAt)}%"></i>` : ''}</div>`;
 }
 
@@ -581,7 +786,7 @@ async function delegationDetail(key) {
   const detail = await api(lookup);
   const d = detail.delegation;
   const [{ attempts = [], nextCursor = 0 }, forecast] = await Promise.all([
-    api(`admin/delegation/${d.id}/attempts?limit=100`), api(`admin/status`), load('templates', 'info'),
+    api(`admin/delegation/${d.id}/attempts?limit=100`), api(`admin/status`), load('registry', 'info'),
   ]);
   const reserve = num(forecast.reserveSeconds);
   const mine = (forecast.batches || []).flatMap((b) => (b.entries || []).filter((e) => e.delegationId === d.id).map((e) => ({ ...e, at: b.at, batch: b })));
@@ -590,10 +795,10 @@ async function delegationDetail(key) {
   const inputs = d.inputs || [];
   const funding = (n) => {
     const mine = present.filter((c) => num(c.input) === n);
-    if (!mine.length) return ['missing', 'bad'];
+    if (!mine.length) return ['no coin', 'bad'];
     const t = Math.floor(Date.now() / 1000);
-    if (mine.some((c) => num(c.due) > 0 && num(c.due) <= t)) return ['funded', 'ok'];
-    return ['immature', 'warn'];
+    if (mine.some((c) => num(c.due) > 0 && num(c.due) <= t)) return ['due', 'ok'];
+    return ['not due yet', 'warn'];
   };
   const onchain = new Set(coins.filter((c) => !num(c.expiresAt)).map((c) => c.outpoint));
   const held = present.reduce((a, c) => a + num(c.amount), 0);
@@ -603,18 +808,18 @@ async function delegationDetail(key) {
     : d.status === 'cancelled' ? `<button data-resume="${d.id}">Resume</button>` : '';
 
   let story;
-  if (d.status !== 'active') story = `It is ${esc(d.status)}: the daemon runs nothing for it.`;
+  if (d.status !== 'active') story = `It is ${esc(d.status)}: the executor runs nothing for it.`;
   else if (mine.length) {
     const first = mine.filter((e) => num(e.at) === num(mine[0].at)), others = num(mine[0].batch.intents) - first.length;
     const coinsOf = (list) => list.reduce((a, e) => a + num(e.coins), 0), later = coinsOf(mine) - coinsOf(first);
-    story = `${esc(count(coinsOf(first), 'coin'))} (${esc(sats(first.reduce((a, e) => a + num(e.amount), 0)))}) join the batch ${at(mine[0].at)}${others > 0 ? `, with ${esc(count(others, 'other delegation'))}` : ''}${later ? `; ${esc(count(later, 'more coin'))} follow in later batches` : ''}.`;
+    story = `${esc(count(coinsOf(first), 'coin'))} (${esc(sats(first.reduce((a, e) => a + num(e.amount), 0)))}) ${coinsOf(first) === 1 ? 'joins' : 'join'} the batch ${at(mine[0].at)}${others > 0 ? `, with ${esc(count(others, 'other delegation'))}` : ''}${later ? `; ${esc(count(later, 'more coin'))} follow in later batches` : ''}.`;
   }
-  else if (present.length) story = `${esc(count(present.length, 'coin'))} watched; the next becomes due ${at(Math.min(...present.map((c) => num(c.due))))}, beyond the 7-day forecast.`;
-  else story = 'No coin is watched at its inputs yet.';
+  else if (present.length) story = `${esc(count(present.length, 'coin'))} watched; the next becomes due ${at(Math.min(...present.map((c) => num(c.due))))}; it is not among the entries the forecast lists.`;
+  else story = 'No coin has arrived at its inputs yet.';
 
   view.innerHTML = `
     <div class="crumb">${go('delegations', '&larr; Delegations')}</div>
-    <div class="head"><h2>Delegation #${esc(d.id)}</h2>${tag(d.status, statusKind[d.status])} ${tag(kind, 'accent')}<span class="spacer"></span>
+    <div class="head"><h2>Delegation #${esc(d.id)}</h2>${tag(d.status, statusKind[d.status])} ${tag(kind, 'accent')} ${signerTags(templateOf(d.templateId))}<span class="spacer"></span>
       ${actions}</div>
     <div class="note ${failed.length && attempts[0]?.status === 'failed' ? 'bad' : 'ok'}">${story}${attempts[0]?.status === 'failed' ? ` Its last attempt failed: <span class="mono">${esc(attempts[0].error)}</span>` : ''}</div>
     <section class="panel"><dl class="facts">
@@ -638,7 +843,7 @@ async function delegationDetail(key) {
         { title: 'Expires', cell: (c) => (num(c.expiresAt) ? at(c.expiresAt) : '<span class="muted">onchain</span>') },
         { title: 'Spent by', cell: (c) => (c.status === 'spent' ? tx(c.spentBy, 8, !num(c.expiresAt)) : '') },
       ], coins)}
-      ${present.some((c) => num(c.expiresAt)) ? `<div class="legend"><span><i></i>waiting until due</span><span><i class="win"></i>due, can join a batch</span><span><i class="res"></i>reserve: never enters a batch here</span><span><i class="b"></i>forecast batch</span></div>` : ''}
+      ${present.some((c) => num(c.expiresAt)) ? `<div class="legend"><span><i></i>not due yet</span><span><i class="win"></i>in its window: eligible, held so that renewals share a batch</span><span><i class="res"></i>reserve: it enters a batch before this</span><span><i class="b"></i>forecast batch</span></div>` : ''}
     </section>
 
     <section class="panel"><div class="ph"><h3>Attempts</h3><span class="aside">newest first${nextCursor ? ', the first 100' : ''}${failed.length ? `, ${esc(count(failed.length, 'failure'))}` : ''}</span></div>
@@ -647,28 +852,29 @@ async function delegationDetail(key) {
         { title: 'When', cell: (a) => at(a.createdAt) },
         { title: 'Result', cell: (a) => tag(a.status, attemptKind[a.status]) },
         { title: 'Coins', cell: (a) => (a.coins || []).map((o) => tx(o, 6, onchain.has(o))).join('<br>') || '-' },
-        { title: 'Transaction or reason', cell: (a) => (a.status === 'failed' ? `<span class="mono bad-text">${esc(a.error)}</span>` : tx(a.txid, 10)) },
+        { title: 'Transaction or refusal', cell: (a) => (a.status === 'failed' ? `<span class="mono bad-text">${esc(a.error)}</span>` : tx(a.txid, 10)) },
         { title: 'Updated', cell: (a) => at(a.updatedAt) },
       ], attempts)}</section>
 
-    <section class="panel"><div class="ph"><h3>Inputs</h3><span class="aside">what the daemon watches and the paths that spend it</span></div>
+    <section class="panel"><div class="ph"><h3>Inputs</h3><span class="aside">the addresses the executor watches and the leaves of their scripts</span></div>
       ${inputs.map((i, n) => {
-        const [state, kind] = funding(n);
-        return `<h4>${esc(i.name)} ${tag(i.onchain ? 'onchain' : 'offchain')} ${tag(state, kind)}${num(i.locktime) ? ` ${tag(`locktime ${num(i.locktime).toLocaleString()}`)}` : ''}</h4>
+        const [funded, fundedKind] = funding(n);
+        return `<h4>${esc(i.name)} ${tag(i.onchain ? 'onchain' : 'offchain')} ${tag(funded, fundedKind)}${num(i.locktime) ? ` ${tag(`locktime ${num(i.locktime).toLocaleString()}`)}` : ''}</h4>
         <p class="small">${i.address ? `address ${tx(i.address, 12)} · ` : ''}script ${copy(i.script, 12)}</p>
-        <ul class="listen">${(i.tapscripts || []).map((leaf) => `<li class="asm">${esc(scriptWords(leaf, d.variables))} <button class="mini" data-copy="${esc(leaf)}">hex</button></li>`).join('')}</ul>`;
+        <ul class="listen">${tapscriptsByLeaf(d, n).map((s) => `<li class="asm">${s.leaf ? `${tag(s.leaf.name, s.spent ? 'accent' : '')} ` : ''}${esc(scriptWords(s.hex, d.variables, s.names))} <button class="mini" data-copy="${esc(s.hex)}">hex</button>${
+          s.spent ? ` <span class="why">&larr; the leaf the executor spends${leafSigner(s.leaf) ? `, cosigned by ${esc(SIGNERS[leafSigner(s.leaf)].who)}` : ''}</span>` : ''}</li>`).join('')}</ul>`;
       }).join('') || '<p class="empty">No input.</p>'}
     </section>`;
 }
 
 function streamCard(x, detailed) {
-  const t = templateOf(x.templateId), trigger = doc(t).trigger;
+  const t = templateOf(x.templateId);
   return `<div class="stream">
     <div>
       <div class="head" style="margin:0 0 .3rem">${detailed ? `<h2>Stream #${esc(x.id)}</h2>` : `<h3 style="margin:0">${go(`streams/${x.id}`, `Stream #${esc(x.id)}`)}</h3>`}
         ${tag(x.status, statusKind[x.status])} <span class="small muted">${templateLink(x.templateId)} · registered ${at(x.createdAt)}</span></div>
       <div class="small muted">Listens for</div>
-      ${describeTrigger(trigger, x.variables)}
+      ${describeTrigger(t, x.variables)}
     </div>
     <div class="spawn">
       <div class="small muted">Spawned</div>
@@ -682,7 +888,7 @@ function streamCard(x, detailed) {
 function streamList() {
   const active = state.streams.filter((x) => x.status === 'active');
   view.innerHTML = `
-    <div class="head"><h2>Streams</h2><span class="muted small">standing rules that read arkd's transactions and spawn a delegation for each match</span>
+    <div class="head"><h2>Streams</h2><span class="muted small">a template's trigger run against arkd's transactions: the executor spawns a delegation for every match, capturing variables from it</span>
       <span class="spacer"></span><button data-register="stream">Register a stream</button></div>
     <section class="panel">${state.streams.length ? [...active, ...state.streams.filter((x) => x.status !== 'active')].map((x) => streamCard(x, false)).join('') : '<p class="empty">No stream registered.</p>'}</section>`;
 }
@@ -720,65 +926,128 @@ function registryHome() {
   const usedBy = {};
   for (const t of state.templates) for (const a of t.artifactIds || []) (usedBy[a] ||= []).push(t.id);
   view.innerHTML = `
-    <div class="head"><h2>Registry</h2><span class="muted small">the templates delegations run and the contract artifacts they reference</span>
+    <div class="head"><h2>Registry</h2><span class="muted small">artifacts are contracts, a template is one spend of a contract, a delegation is a template with values for its variables</span>
       <span class="spacer"></span><button data-register="template">Register a document</button></div>
     <section class="panel"><div class="ph"><h3>Templates</h3><span class="aside">${state.templates.length}</span></div>${table([
-      { title: 'ID', cell: (t) => `<span class="mono" title="${esc(t.id)}">${esc(short(t.id, 8))}</span>` },
+      { title: 'ID', cell: (t) => `<span class="mono nowrap" title="${esc(t.id)}">${esc(short(t.id, 6))}</span>` },
       { title: 'Kind', cell: (t) => esc(templateKind(t)) },
       { title: 'Status', cell: (t) => tag(t.status, statusKind[t.status]) },
-      { title: 'Variables', cell: (t) => (t.params || []).map((p) => `<span class="mono small">${esc(p.name)}</span>`).join(', ') || '-' },
-      { title: 'Inputs', cell: (t) => (doc(t).inputs || []).map((i) => esc(i.name)).join(', ') || '-' },
+      { title: 'Spends', cell: (t) => (doc(t).inputs || []).map((i) => `<span class="mono small nowrap">${esc(spendName(i))}</span>`).join('<br>') || '-' },
+      { title: 'Covenant run by', cell: (t) => signerTags(t) || '<span class="muted">-</span>' },
+      { title: 'Due', cell: (t) => (doc(t).inputs || []).map((i) => dueText(t, i)).join('<br>') },
+      { title: 'Sends', cell: (t) => esc(SENDS[t.type] || t.type) },
       { title: 'Streams', num: true, cell: (t) => state.streams.filter((x) => x.templateId === t.id && x.status === 'active').length || '' },
       { title: 'Registered', cell: (t) => at(t.createdAt) },
     ], state.templates, (t) => `class="row" data-go="registry/template/${esc(t.id)}"`)}</section>
     <section class="panel"><div class="ph"><h3>Artifacts</h3><span class="aside">${state.artifacts.length}</span></div>${table([
-      { title: 'ID', cell: (a) => `<span class="mono" title="${esc(a.id)}">${esc(short(a.id, 8))}</span>` },
-      { title: 'Contract', cell: (a) => esc(artifactName(a)) },
+      { title: 'ID', cell: (a) => `<span class="mono nowrap" title="${esc(a.id)}">${esc(short(a.id, 6))}</span>` },
+      { title: 'Contract', cell: (a) => esc(contract(a.id).contractName) },
+      { title: 'Functions', cell: (a) => (contract(a.id).functions || []).map((fn) => `<span class="mono small">${esc(fn.name)}</span>`).join(', ') || '-' },
+      { title: 'Compiler', cell: (a) => esc(compilerName(contract(a.id))) || '<span class="muted">-</span>' },
       { title: 'Used by', cell: (a) => esc(count((usedBy[a.id] || []).length, 'template')) },
       { title: 'Registered', cell: (a) => at(a.createdAt) },
     ], state.artifacts, (a) => `class="row" data-go="registry/artifact/${esc(a.id)}"`)}</section>`;
+}
+
+const SENDS = { proof: 'an intent that joins a batch', virtual: 'an offchain transaction', onchain: 'a bitcoin transaction' };
+const mono = (text) => `<span class="mono nowrap">${esc(text)}</span>`;
+const intOrVariable = (v, format) => (typeof v === 'number' ? esc(format(v)) : mono(String(v).replace(/^<([a-z][a-z0-9_]*)>$/, '$1')));
+const contractName = (construction) => definitionOf(construction).contractName || 'contract';
+const spendName = (input) => `${contractName(input.contract)}.${input.spend?.function || '?'}`;
+const compilerName = (definition) => (definition.compiler ? `${definition.compiler.name} ${definition.compiler.version}` : '');
+function contractLink(construction) {
+  const id = construction?.definition?.artifact;
+  return id ? go(`registry/artifact/${id}`, esc(contractName(construction))) : esc(contractName(construction));
+}
+function dueText(t, input) {
+  const schedule = doc(t).delegation?.schedule?.[input.name] || {};
+  const locked = (spendLeaf(input)?.asm || []).includes('OP_CHECKLOCKTIMEVERIFY') ? ', once the locktime of its leaf has passed' : '';
+  if (schedule.before_expiry_seconds !== undefined) return `${intOrVariable(schedule.before_expiry_seconds, span)} before the coin expires${locked}`;
+  if (schedule.min_confirmations !== undefined) return `once the coin is buried under ${esc(count(schedule.min_confirmations, 'confirmation'))}${locked}`;
+  return `as soon as the coin is there${locked}`;
+}
+const ref = (name) => `<span class="ref">${esc(name)}</span>`;
+function lockingText(locking) {
+  if (typeof locking === 'string') return `the script <span class="mono" title="${esc(locking)}">${esc(short(locking, 14))}</span>`;
+  if (locking?.from) return `the script of ${ref(locking.from)}`;
+  return locking?.contract ? `a new ${contractLink(locking.contract)}` : '-';
+}
+function drawWithoutAmount(d, from) {
+  const shared = (d.outputs || []).some((o) => [o.value].flat().some((v) => v?.from === from && v.amount !== undefined));
+  return `${shared ? 'the rest' : 'all'} of ${ref(from)}${d.fees?.from === from ? ', after fees' : ''}`;
+}
+const valueText = (d, value) => [value].flat().filter(Boolean).map((draw) => (
+  draw.amount === undefined ? drawWithoutAmount(d, draw.from) : `${intOrVariable(draw.amount, sats)} of ${ref(draw.from)}`)).join(' + ') || '-';
+const assetsText = (assets) => (assets || []).map((a) => (
+  a.asset === undefined ? `every asset of ${ref(a.from)}` : `${intOrVariable(a.amount, (n) => n.toLocaleString())} of ${mono(short(String(a.asset), 6))} from ${ref(a.from)}`)).join(' + ');
+function packetsText(packets) {
+  const rules = (packets?.rules || []).map((r) => `packet ${esc(r.type)} of ${mono(r.from)}: ${esc(r.action)}`);
+  return [...rules, packets?.unmatched === 'reject' ? 'a coin carrying a packet no rule handles is refused' : 'a packet no rule handles is dropped'].join('; ');
+}
+const PACKET_ACTIONS = { copy: 'copied from', drop: 'dropped from', emit: 'written for' };
+function coinCard(kind, side, slot, tags, facts) {
+  const rows = facts.filter(([, text]) => text).map(([label, text]) => `<dt>${label}</dt><dd>${text}</dd>`).join('');
+  return `<div class="coin ${kind}"><div class="ch"><span class="ix">${side}${slot.index === undefined ? '' : ` ${esc(slot.index)}`}</span>${slot.name}${tags.filter(Boolean).join('')}</div><dl>${rows}</dl></div>`;
+}
+function transactionPicture(t) {
+  const d = doc(t), signers = signersOf(t);
+  const leafName = (i) => (i.spend?.leaf && i.spend.leaf !== i.spend.function ? `, leaf ${mono(i.spend.leaf)}` : '');
+  const ins = (d.inputs || []).map((i) => coinCard('spent', 'in', { index: i.index, name: `<b class="ref">${esc(i.name)}</b>` }, [slotIsOnchain(t, i) && tag('onchain')], [
+    ['contract', contractLink(i.contract)], ['function', `${mono(i.spend?.function || '?')}${leafName(i)}`], ['due', dueText(t, i)]]));
+  const outs = (d.outputs || []).map((o) => [o.index, coinCard(`${o.locking?.from ? 'kept' : 'made'} ${typeof o.locking === 'string' ? 'plain' : ''}`, 'out', { index: o.index, name: `<b>${esc(o.name)}</b>` },
+    [o.locking?.from ? tag('continuation') : tag('new coin', 'accent'), slotIsOnchain(t, o) && tag('onchain')], [
+      ['locked to', lockingText(o.locking)], ['value', valueText(d, o.value)], ['assets', assetsText(o.assets)], ['repeats', o.each ? `for each coin of ${ref(o.each)}` : '']])]);
+  if (d.packets?.output_index !== undefined) {
+    outs.push([d.packets.output_index, coinCard('plain', 'out', { index: d.packets.output_index, name: '<b>extension</b>' }, [], [
+      ...(d.packets.rules || []).map((r) => [`packet ${esc(r.type)}`, `${esc(PACKET_ACTIONS[r.action] || r.action)} ${ref(r.from)}`]),
+      [(d.packets.rules || []).length ? 'any other' : 'packets', d.packets.unmatched === 'reject' ? 'the coin carrying it is refused' : 'dropped']])]);
+  }
+  outs.sort(([a], [b]) => (a ?? 0) - (b ?? 0));
+  return `<div class="txp"><div class="flow">
+      <div class="group"><div class="gt">Inputs<span>the coins the executor spends</span></div>${ins.join('')}</div>
+      <div class="arrow"></div>
+      <div class="action"><div class="about sends">${esc(SENDS[d.type] || d.type)}</div><div class="disc">${esc(templateKind(t))}</div><div class="about">
+        ${signers.length ? `<span>cosigned by ${esc(signers.map((x) => SIGNERS[x].who).join(' and '))}</span>` : ''}
+        ${d.fees ? `<span>at most ${intOrVariable(d.fees.max, sats)} of ${ref(d.fees.from)} may leave as fees</span>` : ''}</div></div>
+      <div class="arrow"></div>
+      <div class="group"><div class="gt">Outputs<span>the coins the transaction creates</span></div>${outs.map(([, html]) => html).join('')}</div>
+    </div></div>`;
 }
 
 async function templateDetail(id) {
   const t = templateOf(id);
   if (!t) throw new Error(`no template ${id}`);
   const d = doc(t), streams = state.streams.filter((x) => x.templateId === id);
-  const captured = new Set(Object.keys(d.trigger?.capture || {}));
+  const captured = capturedNames(t), sealed = sealedNames(t), triggered = triggerRules(t).length > 0;
   const { delegations: used = [], nextCursor } = await api(`admin/delegations?${new URLSearchParams({ templateId: id, limit: 20 })}`);
   const on = t.status === 'active';
   view.innerHTML = `
     <div class="crumb">${go('registry', '&larr; Registry')}</div>
-    <div class="head"><h2>Template</h2>${tag(t.status, statusKind[t.status])} ${tag(templateKind(t), 'accent')} ${tag(t.type)}<span class="spacer"></span>
+    <div class="head"><h2>Template</h2>${tag(t.status, statusKind[t.status])} ${tag(templateKind(t), 'accent')} ${signerTags(t)}<span class="spacer"></span>
       <button data-copy="${esc(t.id)}">Copy id</button>
       <button class="${on ? 'danger' : ''}" data-template="${esc(t.id)}" data-status="${on ? 'disabled' : 'active'}">${on ? 'Disable' : 'Enable'}</button>
       ${used.length || streams.length ? '' : `<button class="danger" data-deltemplate="${esc(t.id)}">Delete</button>`}</div>
-    ${on ? '' : '<div class="note">Disabled: it accepts no registration and its delegations run nothing.</div>'}
+    ${on ? '' : `<div class="note">Disabled for everyone until it is enabled again: it accepts no registration and its delegations run nothing.
+      The executor disables a template refused <span class="mono">EXECUTOR_TEMPLATE_MAX_FAILURES</span> times in a row; enabling resets the count.</div>`}
     <section class="panel"><dl class="facts">
       <div><dt>ID</dt><dd>${copy(t.id, 12)}</dd></div>
       <div><dt>Registered</dt><dd>${at(t.createdAt)}</dd></div>
-      <div><dt>Format</dt><dd class="mono">${esc(d.format)}</dd></div>
-    </dl>
-    <div class="cols">
-      <div><h4>Variables</h4>${table([
-        { title: 'Name', cell: (p) => `<span class="mono">${esc(p.name)}</span>` },
-        { title: 'Type', cell: (p) => esc(p.type) },
-        { title: 'Set by', cell: (p) => (captured.has(p.name) ? 'the trigger' : d.trigger ? 'the stream' : 'the client') },
-      ], t.params || [])}</div>
-      <div><h4>Inputs</h4>${table([
-        { title: 'Name', cell: (i) => esc(i.name) },
-        { title: 'Contract', cell: (i) => { const def = i.contract?.definition || {}; return def.artifact ? go(`registry/artifact/${def.artifact}`, `artifact ${esc(short(def.artifact, 5))}`) : esc(def.contractName || '-'); } },
-        { title: 'Spends by', cell: (i) => `<span class="mono small">${esc([i.spend?.function, i.spend?.leaf].filter(Boolean).join(' / '))}</span>` },
-        { title: '', cell: (i) => tag(i.type === 'onchain' ? 'onchain' : 'offchain') },
-      ], d.inputs || [])}
-      <h4>Outputs</h4>${table([
-        { title: 'Name', cell: (o) => esc(o.name) },
-        { title: 'Locked by', cell: (o) => { const def = o.locking?.contract?.definition; return def?.artifact ? go(`registry/artifact/${def.artifact}`, `artifact ${esc(short(def.artifact, 5))}`) : o.locking?.from ? `same as ${esc(o.locking.from)}` : esc(def?.contractName || '-'); } },
-        { title: 'Value', cell: (o) => (o.value?.from ? `from ${esc(o.value.from)}` : `<span class="mono small">${esc(JSON.stringify(o.value ?? ''))}</span>`) },
-      ], d.outputs || [])}</div>
-    </div></section>
-    ${d.trigger ? `<section class="panel"><h3>Trigger</h3>${describeTrigger(d.trigger)}</section>` : ''}
+      <div><dt>Sends</dt><dd>${esc(SENDS[t.type] || t.type)} <span class="mono muted">${esc(t.type)}</span></dd></div>
+      <div><dt>Registered by</dt><dd>${triggered ? 'a stream, for each match of its trigger' : 'clients, as delegations'}</dd></div>
+      <div><dt>Fees</dt><dd>${d.fees ? `from ${mono(d.fees.from)}, at most ${intOrVariable(d.fees.max, sats)} may leave` : t.type === 'virtual' ? 'none: the outputs take the whole input' : 'none'}</dd></div>
+      <div><dt>Packets of the spent coins</dt><dd>${packetsText(d.packets)}</dd></div>
+    </dl></section>
+    <section class="panel"><div class="ph"><h3>The transaction</h3><span class="aside">the one spend this template describes; the contract still decides whether it is allowed</span></div>
+      ${transactionPicture(t)}</section>
+    <section class="panel"><h3>Variables</h3>${table([
+      { title: 'Name', cell: (p) => mono(p.name) },
+      { title: 'Type', cell: (p) => esc(p.type) },
+      { title: 'Set by', cell: (p) => (captured.has(p.name) ? 'the trigger, from each match' : triggered ? 'the stream' : 'the client, at registration') },
+      { title: '', cell: (p) => (sealed.has(p.name) ? `<span class="tag" title="${SEALED_TITLE}">sealed</span>` : '') },
+    ], t.params || [])}</section>
+    ${triggered ? `<section class="panel"><h3>Trigger</h3>${describeTrigger(t)}</section>` : ''}
     <section class="panel"><div class="ph"><h3>Used by</h3></div>
-      ${d.trigger ? `<h4>Streams</h4>${streams.length ? `<div class="chips">${streams.map((x) => go(`streams/${x.id}`, `stream #${esc(x.id)} (${esc(x.status)})`)).join(' ')}</div>` : '<p class="empty">No stream runs it.</p>'}` : ''}
+      ${triggered ? `<h4>Streams</h4>${streams.length ? `<div class="chips">${streams.map((x) => go(`streams/${x.id}`, `stream #${esc(x.id)} (${esc(x.status)})`)).join(' ')}</div>` : '<p class="empty">No stream runs it.</p>'}` : ''}
       <h4>Delegations ${nextCursor ? '<span class="muted small">the 20 due soonest</span>' : ''}</h4>
       ${table([
         { title: 'ID', cell: (s) => `#${esc(s.delegation.id)}` },
@@ -788,65 +1057,115 @@ async function templateDetail(id) {
         { title: 'Last attempt', cell: (s) => tag(s.lastAttempt, attemptKind[s.lastAttempt]) },
       ], used, (s) => `class="row" data-go="delegations/${s.delegation.id}"`)}
       ${nextCursor ? `<p><a href="#delegations" data-tfilter="${esc(id)}">All of them in Delegations</a></p>` : ''}
-      <h4>Artifacts</h4>${(t.artifactIds || []).length ? `<div class="chips">${t.artifactIds.map((a) => go(`registry/artifact/${a}`, `<span class="mono">${esc(short(a, 6))}</span>`)).join(' ')}</div>` : '<p class="empty">References no artifact.</p>'}
+      <h4>Artifacts</h4>${(t.artifactIds || []).length ? `<div class="chips">${t.artifactIds.map((a) => go(`registry/artifact/${a}`, `${esc(contract(a).contractName || 'artifact')} <span class="mono muted">${esc(short(a, 6))}</span>`)).join(' ')}</div>` : '<p class="empty">Names no artifact: its contracts are inline.</p>'}
     </section>
-    ${documentPanel(documents.get(t.id))}`;
+    ${documentPanel('Document', documents.template.get(t.id))}`;
+}
+
+const asmWords = (asm) => (asm || []).map((token) => token.replace(/^OP_/, '')).join(' ');
+function leafSpender(leaf) {
+  const missing = (leaf.witness || []).filter((w) => w.type === 'signature' && !w.injected).map((w) => w.name);
+  if (missing.length) return `<span class="muted">no: nobody injects ${missing.map(mono).join(', ')}</span>`;
+  return `${tag('yes', 'ok')}${leafSigner(leaf) ? ` <span class="muted small">${esc(SIGNERS[leafSigner(leaf)].who)} runs the covenant</span>` : ''}`;
+}
+function serviceValues(definition) {
+  const tokens = new Set((definition.functions || []).flatMap((f) => [...(f.arkade?.asm || []), ...(f.leaves || []).flatMap((l) => l.asm || [])]));
+  return [...tokens].flatMap((token) => {
+    const [name, fn] = token.replace(/^<|>$/g, '').split(':');
+    if (/^<CONTRACT:/.test(token)) return [[token, 'the program of that contract, an argument a template gives besides the constructor']];
+    if (!/^<.*>$/.test(token) || !PLACEHOLDERS[name]) return [];
+    return [[token, `${PLACEHOLDERS[name]}${fn ? `, tweaked by the arkade script of ${fn}` : ''}`]];
+  });
 }
 
 function artifactDetail(id) {
   const a = state.artifacts.find((x) => x.id === id);
   if (!a) throw new Error(`no artifact ${id}`);
-  let d = {};
-  try { d = JSON.parse(a.document || '{}'); } catch { /* shown raw below */ }
-  const users = state.templates.filter((t) => (t.artifactIds || []).includes(id));
+  const d = contract(id), users = state.templates.filter((t) => (t.artifactIds || []).includes(id));
+  const sources = Object.entries(d.source?.files || {}), filled = serviceValues(d);
+  const named = (f, l) => l.name && l.name !== f.name;
+  const parameters = (f, l) => (f.arkade && !named(f, l) ? f.arkade.inputs || [] : l.witness || []).map((p) => `${p.type} ${p.name}`).join(', ');
+  const signature = (f, l) => `<b class="mono">${esc(l.name || f.name)}</b><span class="mono muted">(${esc(parameters(f, l))})</span> ${
+    f.arkade ? tag(named(f, l) ? `covenant ${f.name}` : 'covenant', 'accent') : tag('tapscript')}`;
   view.innerHTML = `
     <div class="crumb">${go('registry', '&larr; Registry')}</div>
-    <div class="head"><h2>${esc(d.contractName || 'Artifact')}</h2>${tag(users.length ? 'in use' : 'unused', users.length ? 'ok' : '')}<span class="spacer"></span>
+    <div class="head"><h2>${esc(d.contractName || 'Artifact')}</h2>${tag(users.length ? 'in use' : 'unused', users.length ? 'ok' : '')} ${tag(compilerName(d))}<span class="spacer"></span>
       <button data-copy="${esc(a.id)}">Copy id</button>${users.length ? '' : `<button class="danger" data-delartifact="${esc(a.id)}">Delete</button>`}</div>
     <section class="panel"><dl class="facts">
       <div><dt>ID</dt><dd>${copy(a.id, 12)}</dd></div>
       <div><dt>Registered</dt><dd>${at(a.createdAt)}</dd></div>
       <div><dt>Used by</dt><dd>${users.length ? users.map((t) => templateLink(t.id)).join('<br>') : 'no template'}</dd></div>
+      ${d.compiler ? `<div><dt>Compiled</dt><dd>by ${esc(compilerName(d))}${d.updatedAt ? `, ${esc(new Date(d.updatedAt).toLocaleString())}` : ''}</dd></div>` : ''}
+      ${d.codeHash ? `<div><dt>Code hash</dt><dd>${copy(d.codeHash.replace(/^sha256:/, ''), 8)}</dd></div>` : ''}
     </dl>
     <div class="cols">
-      <div><h4>Constructor inputs</h4>${table([
-        { title: 'Name', cell: (p) => `<span class="mono">${esc(p.name)}</span>` }, { title: 'Type', cell: (p) => esc(p.type) },
+      <div><h4>Constructor</h4>${table([
+        { title: 'Parameter', cell: (p) => mono(p.name) }, { title: 'Type', cell: (p) => esc(p.type) },
       ], d.constructorInputs || [])}</div>
-      <div><h4>Functions</h4>${table([
-        { title: 'Name', cell: (f) => `<span class="mono">${esc(f.name)}</span>` },
-        { title: 'Leaves', cell: (f) => (f.leaves || []).map((l) => `<span class="mono small" title="${esc((l.asm || []).join(' '))}">${esc(l.name)}</span>`).join(', ') || '-' },
-        { title: 'Covenant', cell: (f) => (f.arkade ? tag('arkade', 'accent') : '') },
-      ], d.functions || [])}</div>
+      <div><h4>Besides the constructor</h4>${filled.length ? table([
+        { title: 'Placeholder', cell: ([token]) => mono(token) }, { title: 'Filled with', cell: ([, text]) => esc(text) },
+      ], filled) : '<p class="empty">Its scripts name nothing else.</p>'}</div>
     </div></section>
-    ${documentPanel(a.document)}`;
+    <section class="panel"><div class="ph"><h3>Functions</h3><span class="aside">one row per leaf</span></div>
+      <p class="explain">A covenant checks the transaction. It does not identify who may move the coins: anyone who can build that transaction can pass it.
+        The executor spends a leaf only when every signature it needs is injected, by the operator or the emulator.</p>
+      ${table([
+        { title: 'Function', cell: ([f, l]) => signature(f, l) },
+        { title: 'Leaf', cell: ([, l]) => `<span class="asm">${esc(asmWords(l.asm))}</span>` },
+        { title: 'The executor can spend it', cell: ([, l]) => leafSpender(l) },
+      ], (d.functions || []).flatMap((f) => (f.leaves || []).map((l) => [f, l])))}</section>
+    ${sources.map(([name, text]) => documentPanel(name, text)).join('')}
+    ${documentPanel('Document', documents.artifact.get(id))}`;
 }
 
-function documentPanel(text) {
+function documentPanel(title, text) {
   let pretty = text || '';
   try { pretty = JSON.stringify(JSON.parse(pretty), null, 2); } catch { /* raw */ }
-  return `<section class="panel"><details><summary><b>Document</b> <span class="muted small">${esc((text || '').length.toLocaleString())} bytes</span></summary>
-    <div class="toolbar" style="margin:.5rem 0 0"><button data-copy="${esc(pretty)}">Copy JSON</button></div><pre class="doc">${esc(pretty)}</pre></details></section>`;
+  return `<section class="panel"><details><summary><b>${esc(title)}</b> <span class="muted small">${esc((text || '').length.toLocaleString())} bytes</span></summary>
+    <div class="toolbar" style="margin:.5rem 0 0"><button data-copy="${esc(pretty)}">Copy</button></div><pre class="doc">${/\.ark$/.test(title) ? ark(pretty) : esc(pretty)}</pre></details></section>`;
+}
+
+const ARK_KEYWORDS = new Set('pragma import struct contract library const function private static tapscript return if else for in let require new this tx'.split(' '));
+const ARK_DECLARATIONS = new Set(['struct', 'contract', 'library', 'function']);
+const ARK_TYPE = /^(int|bool|pubkey|signature|bytes\d*)$/;
+const ARK_TOKEN = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\\n])*")|(@[A-Za-z]\w*)|\b(0x[0-9a-fA-F]+|\d[\d_]*(?:\.\d+)*|true|false)\b|([A-Za-z]\w*)|[&<>"']/g;
+function ark(text) {
+  const paint = (kind, token) => `<span class="${kind}">${esc(token)}</span>`;
+  let declared = false;
+  return text.replace(ARK_TOKEN, (token, comment, string, attribute, literal, word, offset) => {
+    if (comment) return paint('c', token);
+    if (string) return paint('s', token);
+    if (attribute) return paint('a', token);
+    if (literal) return paint('l', token);
+    if (!word) return esc(token);
+    const names = declared;
+    declared = ARK_DECLARATIONS.has(word);
+    if (names) return paint('d', token);
+    if (ARK_KEYWORDS.has(word)) return paint('k', token);
+    return ARK_TYPE.test(word) || /^[ \t]+[A-Za-z]/.test(text.slice(offset + word.length)) ? paint('t', token) : token;
+  });
 }
 
 function openRegister(kind) {
-  const triggers = state.templates.filter((t) => doc(t).trigger && t.status === 'active');
+  const triggers = state.templates.filter((t) => triggerRules(t).length && t.status === 'active');
   const modal = $('#modal');
   const tabs = [['template', 'Template'], ['artifact', 'Artifact'], ['stream', 'Stream']];
   modal.innerHTML = `<form method="dialog" id="reg">
     <div class="head" style="margin:0"><h2>Register</h2><span class="spacer"></span>
       <span class="seg">${tabs.map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${k === kind}">${l}</button>`).join('')}</span></div>
     ${kind === 'stream' ? `
-      <p class="explain">A stream runs a trigger template against arkd's transactions. Set the variables the trigger does not capture.</p>
-      ${triggers.length ? `<label>Template <select name="t">${triggers.map((t) => `<option value="${esc(t.id)}">${esc(templateKind(t))} ${esc(short(t.id, 8))}</option>`).join('')}</select></label><div id="vars"></div>`
+      <p class="explain">A stream runs a template's trigger against arkd's transactions. Set the variables the trigger does not capture.</p>
+      ${triggers.length ? `<label>Template <select name="t">${triggers.map((t) => `<option value="${esc(t.id)}">${esc(optionLabel(t))}</option>`).join('')}</select></label><div id="vars"></div>`
         : '<p class="empty">No active template has a trigger.</p>'}`
-    : `<p class="explain">The public endpoint developers use, POST /v1/${kind}. The id is the hash of the document.</p>
+    : `<p class="explain">POST /v1/${kind}, which the public port also serves when EXECUTOR_PUBLIC_REGISTRY is on. The id is the hash of the document's canonical form, so registering twice returns the same id.
+        ${kind === 'template' ? 'Register the artifacts it names first.' : 'An artifact arkadec writes registers as it is.'}</p>
       <label>${kind === 'template' ? 'Template' : 'Artifact'} JSON<textarea name="document" required spellcheck="false"></textarea></label>`}
     <div class="msg" id="reg-msg"></div>
     <div class="actions"><button type="button" id="reg-cancel">Cancel</button><button class="primary" ${kind === 'stream' && !triggers.length ? 'disabled' : ''}>Register</button></div>
   </form>`;
   const form = $('#reg');
   const varFields = () => {
-    const t = templateOf(form.t.value), captured = new Set(Object.keys(doc(t).trigger?.capture || {}));
+    const t = templateOf(form.t.value), captured = capturedNames(t);
     $('#vars').innerHTML = (t?.params || []).filter((p) => !captured.has(p.name)).map((p) => `<label><span><span class="mono">${esc(p.name)}</span> (${esc(p.type)}, hex)</span><input name="v-${esc(p.name)}" required pattern="[0-9a-f]*" spellcheck="false"></label>`).join('')
       || '<p class="small muted">The trigger captures every variable.</p>';
   };
@@ -874,9 +1193,25 @@ function openRegister(kind) {
   if (!modal.open) modal.showModal();
 }
 
-let timer;
+let timer, shows = 0, shownHash;
+async function refreshPulse() {
+  try {
+    await load('status', 'health');
+    renderPulse();
+  } catch {
+    renderPulse(true);
+  }
+}
+function keepPulse(turn) {
+  timer = setTimeout(async () => {
+    await refreshPulse();
+    if (turn === shows) keepPulse(turn);
+  }, 15000);
+}
 async function show() {
   clearTimeout(timer);
+  const turn = ++shows;
+  let shown = true;
   $('#error').hidden = true;
   const [name, ...args] = (location.hash.slice(1) || 'overview').split('/');
   const current = views[name] ? name : 'overview';
@@ -884,12 +1219,16 @@ async function show() {
   try {
     await views[current](...args);
   } catch (error) {
-    fail(error);
+    if (location.hash !== shownHash) view.innerHTML = '';
+    fail(error, view.childElementCount > 0);
+    shown = false;
   }
-  if (current !== 'overview') await load('status', 'health').catch(() => {});
-  renderPulse();
+  if (shown) shownHash = location.hash;
+  view.classList.toggle('stale', !shown);
+  if (current === 'overview' && shown) renderPulse(); else await refreshPulse();
+  if (turn !== shows) return;
   if (current === 'overview' && !$('#modal').open) timer = setTimeout(show, 5000);
-  else timer = setTimeout(() => load('status', 'health').then(renderPulse).catch(() => {}), 15000);
+  else keepPulse(turn);
 }
 
 async function act(change) {
@@ -910,6 +1249,8 @@ document.addEventListener('click', (event) => {
   const link = event.target.closest('a[href]');
   if (link?.dataset.tfilter) Object.assign(listState, { status: '', templateId: link.dataset.tfilter, streamId: '' });
   if (link) return; // links route themselves; a row is a link only where none is clicked
+  const sorter = event.target.closest('button.sort');
+  if (sorter) return sortBy(sorter.closest('th'));
   const el = event.target.closest('[data-go], [data-copy], [data-cancel], [data-resume], [data-template], [data-stream], [data-deltemplate], [data-delartifact], [data-register], [data-batch]');
   if (!el) return;
   const d = el.dataset;
