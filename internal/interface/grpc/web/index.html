@@ -127,6 +127,13 @@ dl.facts dt { color: var(--muted); font-size: .76rem; }
 dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1.25rem; margin: 0; }
 dl.kv dt { color: var(--muted); }
 pre.doc { margin: .5rem 0 0; padding: .75rem; max-height: 32rem; overflow: auto; background: var(--paper); border-radius: 6px; font: .8rem/1.45 var(--mono); }
+pre.doc .k { color: var(--accent); }
+pre.doc .t { color: var(--entry); }
+pre.doc .s { color: var(--ok); }
+pre.doc .l { color: var(--warn); }
+pre.doc .c { color: var(--muted); font-style: italic; }
+pre.doc .a { color: var(--muted); }
+pre.doc .d { font-weight: 650; }
 .asm { font: .8rem/1.6 var(--mono); word-break: break-word; }
 .asm .tag, .asm .why { font-family: var(--sans); }
 .asm .why { color: var(--muted); }
@@ -1076,8 +1083,10 @@ function artifactDetail(id) {
   if (!a) throw new Error(`no artifact ${id}`);
   const d = contract(id), users = state.templates.filter((t) => (t.artifactIds || []).includes(id));
   const sources = Object.entries(d.source?.files || {}), filled = serviceValues(d);
-  const parameters = (f) => (f.arkade ? f.arkade.inputs || [] : f.leaves?.[0]?.witness || []).map((p) => `${p.type} ${p.name}`).join(', ');
-  const signature = (f) => `<b class="mono">${esc(f.name)}</b><span class="mono muted">(${esc(parameters(f))})</span> ${tag(f.arkade ? 'covenant' : 'tapscript', f.arkade ? 'accent' : '')}`;
+  const named = (f, l) => l.name && l.name !== f.name;
+  const parameters = (f, l) => (f.arkade && !named(f, l) ? f.arkade.inputs || [] : l.witness || []).map((p) => `${p.type} ${p.name}`).join(', ');
+  const signature = (f, l) => `<b class="mono">${esc(l.name || f.name)}</b><span class="mono muted">(${esc(parameters(f, l))})</span> ${
+    f.arkade ? tag(named(f, l) ? `covenant ${f.name}` : 'covenant', 'accent') : tag('tapscript')}`;
   view.innerHTML = `
     <div class="crumb">${go('registry', '&larr; Registry')}</div>
     <div class="head"><h2>${esc(d.contractName || 'Artifact')}</h2>${tag(users.length ? 'in use' : 'unused', users.length ? 'ok' : '')} ${tag(compilerName(d))}<span class="spacer"></span>
@@ -1101,7 +1110,7 @@ function artifactDetail(id) {
       <p class="explain">A covenant checks the transaction. It does not identify who may move the coins: anyone who can build that transaction can pass it.
         The executor spends a leaf only when every signature it needs is injected, by the operator or the emulator.</p>
       ${table([
-        { title: 'Function', cell: ([f]) => signature(f) },
+        { title: 'Function', cell: ([f, l]) => signature(f, l) },
         { title: 'Leaf', cell: ([, l]) => `<span class="asm">${esc(asmWords(l.asm))}</span>` },
         { title: 'The executor can spend it', cell: ([, l]) => leafSpender(l) },
       ], (d.functions || []).flatMap((f) => (f.leaves || []).map((l) => [f, l])))}</section>
@@ -1113,7 +1122,28 @@ function documentPanel(title, text) {
   let pretty = text || '';
   try { pretty = JSON.stringify(JSON.parse(pretty), null, 2); } catch { /* raw */ }
   return `<section class="panel"><details><summary><b>${esc(title)}</b> <span class="muted small">${esc((text || '').length.toLocaleString())} bytes</span></summary>
-    <div class="toolbar" style="margin:.5rem 0 0"><button data-copy="${esc(pretty)}">Copy</button></div><pre class="doc">${esc(pretty)}</pre></details></section>`;
+    <div class="toolbar" style="margin:.5rem 0 0"><button data-copy="${esc(pretty)}">Copy</button></div><pre class="doc">${/\.ark$/.test(title) ? ark(pretty) : esc(pretty)}</pre></details></section>`;
+}
+
+const ARK_KEYWORDS = new Set('pragma import struct contract library const function private static tapscript return if else for in let require new this tx'.split(' '));
+const ARK_DECLARATIONS = new Set(['struct', 'contract', 'library', 'function']);
+const ARK_TYPE = /^(int|bool|pubkey|signature|bytes\d*)$/;
+const ARK_TOKEN = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\\n])*")|(@[A-Za-z]\w*)|\b(0x[0-9a-fA-F]+|\d[\d_]*(?:\.\d+)*|true|false)\b|([A-Za-z]\w*)|[&<>"']/g;
+function ark(text) {
+  const paint = (kind, token) => `<span class="${kind}">${esc(token)}</span>`;
+  let declared = false;
+  return text.replace(ARK_TOKEN, (token, comment, string, attribute, literal, word, offset) => {
+    if (comment) return paint('c', token);
+    if (string) return paint('s', token);
+    if (attribute) return paint('a', token);
+    if (literal) return paint('l', token);
+    if (!word) return esc(token);
+    const names = declared;
+    declared = ARK_DECLARATIONS.has(word);
+    if (names) return paint('d', token);
+    if (ARK_KEYWORDS.has(word)) return paint('k', token);
+    return ARK_TYPE.test(word) || /^[ \t]+[A-Za-z]/.test(text.slice(offset + word.length)) ? paint('t', token) : token;
+  });
 }
 
 function openRegister(kind) {
