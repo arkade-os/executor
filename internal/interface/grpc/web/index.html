@@ -23,13 +23,14 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.5 var(--sans); }
-h2 { margin: 0; font-size: 1.1rem; font-weight: 650; line-height: 1.3; }
-h3 { margin: 0 0 .6rem; font-size: .95rem; font-weight: 600; }
+h2 { margin: 0; font-size: 1.25rem; font-weight: 650; line-height: 1.3; letter-spacing: -.01em; }
+h3 { margin: 0 0 .6rem; font-size: 1rem; font-weight: 650; }
 h4 { margin: .9rem 0 .3rem; font-size: .85rem; font-weight: 600; }
 p { margin: .3rem 0; }
-a { color: var(--accent); }
+a { color: var(--accent); text-decoration: none; text-underline-offset: 2px; }
+a:hover, p a, .note a, .aside a { text-decoration: underline; }
 [hidden] { display: none !important; }
-.mono { font-family: var(--mono); font-size: .86em; word-break: break-all; }
+.mono { font-family: var(--mono); font-size: .86em; overflow-wrap: anywhere; }
 .n { font-variant-numeric: tabular-nums; }
 .nowrap { white-space: nowrap; }
 .muted { color: var(--muted); }
@@ -39,41 +40,46 @@ a { color: var(--accent); }
 dd { margin: 0; min-width: 0; }
 
 button, select, input, textarea { font: inherit; color: inherit; border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: .25rem .7rem; }
-button, select { cursor: pointer; }
+button, select { cursor: pointer; transition: background-color .12s ease-out, border-color .12s ease-out, transform .1s ease-out; }
 button:hover, select:hover { background: var(--hover); border-color: var(--faint); }
+button:not(.m):not(:disabled):active { transform: scale(.97); }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.danger { color: var(--bad); }
 button:disabled { opacity: .5; cursor: default; }
 button.link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
-button.mini { padding: 0 .4rem; font-size: .72rem; color: var(--muted); }
+button.mini { padding: 0 .35rem; font-size: .72rem; color: var(--faint); background: none; border-color: transparent; }
+button.mini:hover { color: var(--ink); background: var(--hover); border-color: var(--line); }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .seg button { border: 0; border-radius: 0; padding: .15rem .6rem; }
 .seg button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 1.5rem; padding: 0 clamp(1rem, 3vw, 2rem); height: 3.25rem; background: var(--surface); border-bottom: 1px solid var(--line); }
-.brand { font-weight: 650; }
+.brand { display: flex; align-items: center; gap: .5rem; font-weight: 650; letter-spacing: -.01em; }
+.brand::before { content: ""; width: 1.25rem; height: 1.25rem; background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%235b4bdb'/%3E%3Cpath d='M20 7v18m0-4.5a6.5 6.5 0 1 1 0-5' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E"); }
 nav { display: flex; align-self: stretch; gap: .25rem; overflow-x: auto; }
 nav a { display: flex; align-items: center; padding: 0 .75rem; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; white-space: nowrap; }
 nav a:hover { color: var(--ink); }
 nav a[aria-current=page] { color: var(--ink); border-bottom-color: var(--accent); }
 #pulse { margin-left: auto; font-size: .8rem; padding: .1rem .75rem; border-radius: 99px; background: var(--ok-soft); color: var(--ok); white-space: nowrap; }
+#pulse::before { content: ""; display: inline-block; width: .45rem; height: .45rem; margin-right: .4rem; border-radius: 50%; background: currentColor; vertical-align: .08em; }
 #pulse.down { background: var(--bad-soft); color: var(--bad); }
 main { max-width: 76rem; margin: 0 auto; padding: 1.25rem clamp(1rem, 3vw, 2rem) 3rem; }
 .stale { opacity: .5; }
 #error { margin-bottom: 1rem; padding: .6rem .9rem; border-radius: 6px; background: var(--bad-soft); color: var(--bad); }
 
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; margin-bottom: 1rem; }
-.crumb { margin-bottom: .5rem; }
-.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(11rem, 40%), 1fr)); gap: .75rem; margin-bottom: 1rem; }
+.crumb { margin-bottom: .5rem; font-size: .85rem; }
+.crumb a { color: var(--muted); }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin-bottom: 1rem; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 a.stat { color: inherit; text-decoration: none; }
-a.stat:hover { border-color: var(--faint); }
-.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: .7rem 1rem; }
+a.stat:hover { background: var(--hover); text-decoration: none; }
+.stat { display: grid; align-content: start; background: var(--surface); padding: .8rem 1rem .9rem; }
 .stat .label { color: var(--muted); font-size: .78rem; }
-.stat .fig { display: block; font-size: 1.4rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.3; }
-.stat .fig small { font-size: .75rem; font-weight: 400; color: var(--muted); margin-left: .25rem; }
+.stat .fig { font-size: 1.5rem; font-weight: 600; line-height: 1.35; letter-spacing: -.01em; }
+.stat .fig small { font-size: .75rem; font-weight: 400; letter-spacing: 0; color: var(--muted); margin: 0 .5rem 0 .25rem; white-space: nowrap; }
 .stat .sub { font-size: .78rem; color: var(--muted); }
-.stat.alert { border-color: var(--bad); }
+.stat.alert { box-shadow: inset 3px 0 0 var(--bad); }
 .stat.alert .fig { color: var(--bad); }
 
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem; margin-bottom: 1rem; overflow-x: auto; }
@@ -81,23 +87,33 @@ a.stat:hover { border-color: var(--faint); }
 .panel .ph h3 { margin: 0; }
 .panel .ph .aside { color: var(--muted); font-size: .8rem; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); gap: 0 1rem; }
-.note { padding: .55rem .8rem; border-radius: 6px; background: var(--warn-soft); color: var(--warn); margin-bottom: 1rem; }
+.note { padding: .55rem .8rem .55rem .95rem; border-radius: 6px; background: var(--warn-soft); color: var(--warn); margin-bottom: .6rem; box-shadow: inset 3px 0 0 currentColor; }
+.note:has(+ :not(.note)), .note:last-child { margin-bottom: 1rem; }
 .note.bad { background: var(--bad-soft); color: var(--bad); }
 .note.ok { background: var(--ok-soft); color: var(--ok); }
-.explain { color: var(--muted); font-size: .82rem; margin: 0 0 .6rem; }
+.explain { color: var(--muted); font-size: .82rem; margin: 0 0 .6rem; max-width: 84ch; }
 
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: .4rem .55rem; border-bottom: 1px solid var(--line); vertical-align: baseline; }
 th { color: var(--muted); font-size: .76rem; font-weight: 500; white-space: nowrap; }
 tr:last-child td { border-bottom: 0; }
-td.num, th.num { text-align: right; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+th button.sort { position: relative; padding: 0; border: 0; border-radius: 3px; background: none; color: inherit; font-weight: inherit; }
+th button.sort:hover { background: none; color: var(--ink); }
+th button.sort::after { content: "↕"; position: absolute; left: 100%; margin: 0 .25rem; font-size: .7rem; opacity: 0; }
+th.num button.sort::after { left: auto; right: 100%; }
+th button.sort:hover::after, th button.sort:focus-visible::after { opacity: .6; }
+th[aria-sort=ascending] button.sort, th[aria-sort=descending] button.sort { color: var(--ink); }
+th[aria-sort=ascending] button.sort::after { content: "↑"; opacity: 1; }
+th[aria-sort=descending] button.sort::after { content: "↓"; opacity: 1; }
 tr.row { cursor: pointer; }
 tr.row:hover { background: var(--hover); }
 .empty { color: var(--muted); padding: .4rem 0; }
-td details summary { cursor: pointer; }
+td details summary { cursor: pointer; white-space: nowrap; }
+summary::marker { color: var(--faint); }
 td details > table { margin: .4rem 0 .2rem; background: var(--paper); border-radius: 6px; }
 
-.tag { display: inline-block; padding: 0 .45rem; border-radius: 4px; font-size: .74rem; background: var(--hover); color: var(--muted); white-space: nowrap; }
+.tag { display: inline-block; padding: 0 .45rem; border-radius: 4px; font-size: .74rem; font-weight: 500; background: var(--hover); color: var(--muted); white-space: nowrap; }
 .tag.ok { background: var(--ok-soft); color: var(--ok); }
 .tag.warn { background: var(--warn-soft); color: var(--warn); }
 .tag.bad { background: var(--bad-soft); color: var(--bad); }
@@ -117,40 +133,59 @@ pre.doc { margin: .5rem 0 0; padding: .75rem; max-height: 32rem; overflow: auto;
 
 .tl { position: relative; height: 4.2rem; margin: .4rem .8rem 1rem; }
 .tl .rail { position: absolute; left: 0; right: 0; top: 1.6rem; height: 2px; background: var(--line); }
-.tl .m { position: absolute; top: 1.6rem; transform: translate(-50%, -50%); width: var(--s); height: var(--s); padding: 0; border-radius: 50%; background: var(--accent-soft); border: 2px solid var(--accent); }
+.tl .m { position: absolute; top: 1.6rem; transform: translate(-50%, -50%); width: var(--s); height: var(--s); padding: 0; border-radius: 50%; background: var(--accent-soft); border: 2px solid var(--accent); box-shadow: 0 0 0 2px var(--surface); }
+.tl .m::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
+.tl .m:hover { background: var(--accent); }
 .tl .m.late { border-color: var(--bad); background: var(--bad-soft); }
+.tl .m.late:hover { background: var(--bad); }
 .tl .m span { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); font-size: .7rem; color: var(--muted); padding-bottom: .1rem; }
 .tl .tick { position: absolute; top: 2.3rem; transform: translateX(-50%); font-size: .7rem; color: var(--faint); white-space: nowrap; }
 .tl .tick::before { content: ""; position: absolute; left: 50%; top: -.45rem; height: .3rem; border-left: 1px solid var(--line); }
 
-.life { position: relative; height: .55rem; border-radius: 99px; background: var(--wait); overflow: hidden; min-width: 8rem; }
+.life { position: relative; height: 8px; border-radius: 99px; background: var(--wait); overflow: hidden; min-width: 8rem; }
 .life i { position: absolute; top: 0; bottom: 0; }
+.life .win { min-width: 3px; }
+.cap .life i { box-sizing: border-box; border-right: 2px solid var(--surface); }
 .legend { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .75rem; color: var(--muted); margin-top: .5rem; }
 .legend i { display: inline-block; width: .8rem; height: .5rem; border-radius: 2px; margin-right: .3rem; background: var(--wait); }
+.legend .dot { width: .65rem; height: .65rem; border-radius: 50%; border: 2px solid var(--accent); background: var(--accent-soft); vertical-align: -.08em; }
+.legend .dot.late { border-color: var(--bad); background: var(--bad-soft); }
 .life .win, .legend .win { background: var(--ok); opacity: .55; }
 .life .res, .legend .res { background: var(--bad); opacity: .55; }
 .life .b, .legend .b { width: 3px; background: var(--accent); }
 .life .held, .legend .held { background: var(--ok); }
 .life .emptied, .legend .emptied { background: var(--accent); }
 .life .never, .legend .never { background: var(--warn); }
-.txp { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0 2rem; margin: .4rem 0 .9rem; padding-top: 1.5rem; font-size: .84rem; }
-.txp .side { position: relative; display: grid; gap: .5rem; }
-.txp .side::before { content: attr(data-title); position: absolute; bottom: 100%; left: 1rem; padding-bottom: .35rem; color: var(--muted); font-size: .76rem; }
-.txp .coin { position: relative; display: grid; min-width: 0; padding: .45rem 1rem; border: 1px solid var(--faint); border-radius: 1.4rem; background: var(--hover); }
-.txp .coin.plain { border-radius: 6px; }
-.txp .coin.spent, .legend .spent { border-color: var(--entry); background: var(--entry-soft); }
-.txp .coin.made, .legend .made { border-color: var(--accent); background: var(--accent-soft); }
-.legend .spent, .legend .made, .legend .kept { border: 1px solid; }
-.legend .kept { border-color: var(--faint); background: var(--hover); }
-.txp .action { position: relative; display: grid; place-content: center; gap: .1rem; width: 10.5rem; aspect-ratio: 1; padding: 1rem; border: 1px solid var(--faint); border-radius: 50%; text-align: center; }
-.txp .coin::after, .txp .action::before, .txp .action::after { content: ""; position: absolute; top: 50%; width: 1rem; border-top: 1px solid var(--faint); }
-.txp .in .coin::after, .txp .action::after { left: 100%; }
-.txp .out .coin::after, .txp .action::before { right: 100%; }
-.txp .side.many::after { content: ""; position: absolute; top: 2rem; bottom: 2rem; border-left: 1px solid var(--faint); }
-.txp .in.many::after { left: calc(100% + 1rem); }
-.txp .out.many::after { right: calc(100% + 1rem); }
+.txp { container-type: inline-size; margin: .4rem 0 .2rem; }
+.flow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(8rem, 11rem) auto minmax(0, 1fr); align-items: center; gap: .6rem; font-size: .84rem; }
+.flow .group { display: grid; gap: .5rem; min-width: 0; padding: .6rem; border-radius: 10px; background: var(--paper); }
+.flow .gt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5rem; padding: 0 .25rem; font-weight: 600; }
+.flow .gt span { font-weight: 400; font-size: .76rem; color: var(--muted); }
+.flow .coin { display: grid; gap: .35rem; min-width: 0; padding: .55rem .75rem .6rem; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.flow .coin.plain { border-radius: 4px; }
+.flow .coin.spent { border-color: color-mix(in srgb, var(--entry) 45%, transparent); background: var(--entry-soft); }
+.flow .coin.made { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-soft); }
+.flow .ch { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .45rem; }
+.flow .ch b { font: 600 .9em var(--mono); overflow-wrap: anywhere; }
+.flow .ix { color: var(--muted); font-size: .76rem; white-space: nowrap; }
+.flow dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .15rem .7rem; margin: 0; }
+.flow dt { color: var(--muted); font-size: .76rem; padding-top: .08rem; }
+.flow dd { overflow-wrap: anywhere; }
+.ref { padding: 0 .3rem; border-radius: 4px; font: .86em var(--mono); background: var(--entry-soft); color: var(--entry); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--entry) 30%, transparent); }
+.flow .arrow { position: relative; width: 2rem; height: 1px; background: var(--faint); }
+.flow .arrow::after { content: ""; position: absolute; right: 0; top: 50%; width: .4rem; height: .4rem; border: solid var(--faint); border-width: 1px 1px 0 0; transform: translateY(-50%) rotate(45deg); }
+.flow .action { display: grid; grid-template-rows: 1fr auto 1fr; justify-items: center; gap: .5rem; text-align: center; }
+.flow .disc { display: grid; place-content: center; width: 6.5rem; aspect-ratio: 1; padding: .6rem; border-radius: 50%; background: var(--ink); color: var(--surface); font-weight: 650; line-height: 1.25; }
+.flow .about { display: grid; gap: .15rem; align-self: start; color: var(--muted); font-size: .78rem; }
+.flow .about.sends { align-self: end; color: var(--ink); }
+@container (max-width: 50rem) {
+  .flow { grid-template-columns: minmax(0, 1fr); }
+  .flow .arrow { width: 1px; height: 1.5rem; justify-self: center; }
+  .flow .arrow::after { right: auto; left: 50%; top: auto; bottom: 0; transform: translateX(-50%) rotate(135deg); }
+  .flow .action { grid-template: 1fr 1fr / auto minmax(0, 18rem); justify-content: center; justify-items: start; gap: .2rem .9rem; text-align: left; }
+  .flow .disc { grid-row: 1 / 3; }
+}
 .cap { margin-top: .9rem; }
-.cap .life { height: .7rem; }
 
 .stream { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .6rem 1rem; }
 .stream > :first-child { flex: 1 1 24rem; min-width: 0; }
@@ -168,15 +203,17 @@ dialog textarea { min-height: 14rem; font: .8rem/1.4 var(--mono); }
 dialog .actions { display: flex; justify-content: flex-end; gap: .5rem; }
 dialog .msg { color: var(--bad); font-size: .85rem; }
 
-@media (max-width: 640px) {
+@media (prefers-reduced-motion: reduce) { button, select { transition: none; } }
+@media (max-width: 860px) {
   header { flex-wrap: wrap; height: auto; gap: 0 1rem; padding-top: .45rem; }
   nav { order: 3; flex-basis: 100%; }
   nav a { padding: .45rem .6rem; }
   #pulse { max-width: 65vw; overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-width: 640px) {
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .abs { display: none; }
   .panel { padding: .75rem; }
-  .txp { grid-template-columns: minmax(0, 1fr); gap: 2rem 0; }
-  .txp .action { margin: -.6rem auto -1.4rem; }
-  .txp .coin::after, .txp .action::before, .txp .action::after, .txp .side.many::after { display: none; }
 }
 </style>
 </head>
@@ -216,10 +253,10 @@ function span(seconds) {
   return `${(s / 86400).toFixed(s < 864000 ? 1 : 0).replace(/\.0$/, '')}d`;
 }
 const rel = (ts) => (!num(ts) ? '-' : num(ts) - now() >= 0 ? `in ${span(num(ts) - now())}` : `${span(now() - num(ts))} ago`);
-const at = (ts) => (num(ts) ? `<span title="${esc(date(ts))}">${esc(rel(ts))}</span>` : '<span class="muted">-</span>');
+const at = (ts) => (num(ts) ? `<span class="nowrap" data-ts="${num(ts)}" title="${esc(date(ts))}">${esc(rel(ts))}</span>` : '<span class="muted">-</span>');
 const tag = (text, kind = '') => (text ? `<span class="tag ${kind}">${esc(text)}</span>` : '');
 const copy = (text, n = 10, href = '') => (!text ? '<span class="muted">-</span>'
-  : `${href ? `<a class="mono" href="${esc(href)}" target="_blank" rel="noopener" title="Open ${esc(text)} in the explorer">${esc(short(text, n))}</a>` : `<span class="mono" title="${esc(text)}">${esc(short(text, n))}</span>`} <button class="mini" data-copy="${esc(text)}">copy</button>`);
+  : `<span class="nowrap">${href ? `<a class="mono" href="${esc(href)}" target="_blank" rel="noopener" title="Open ${esc(text)} in the explorer">${esc(short(text, n))}</a>` : `<span class="mono" title="${esc(text)}">${esc(short(text, n))}</span>`} <button class="mini" data-copy="${esc(text)}">copy</button></span>`);
 const EXPLORERS = {
   bitcoin: { ark: 'https://arkade.space', chain: 'https://mempool.space' },
   mutinynet: { ark: 'https://explorer.mutinynet.arkade.sh', chain: 'https://mutinynet.com' },
@@ -244,7 +281,7 @@ const checkNote = (name) => (name === 'emulator' && !standalone() ? "arkd's sign
 const statusKind = { active: 'ok', cancelled: 'bad', expired: 'warn', done: 'accent', disabled: 'bad', present: 'ok', spent: '' };
 const attemptKind = { succeeded: 'ok', failed: 'bad', submitted: 'warn' };
 
-const state = { info: null, status: null, templates: [], artifacts: [], streams: [], health: [], open: new Set() };
+const state = { info: null, status: null, templates: [], artifacts: [], streams: [], health: [], open: new Set(), sorts: {} };
 
 async function api(path, options = {}) {
   const response = await fetch(`/v1/${path}`, {
@@ -313,7 +350,7 @@ function kindOf(d) {
   if (t) return templateKind(t);
   return num(d.streamId) ? 'stream claim' : (d.inputs || []).some((i) => i.onchain) ? 'boarding' : 'unknown';
 }
-const kindLabel = (t) => `${esc(templateKind(t))}${severalSigners() ? ` ${signerTags(t)}` : ''}`;
+const kindLabel = (t) => `<span class="nowrap">${esc(templateKind(t))}${severalSigners() ? ` ${signerTags(t)}` : ''}</span>`;
 const kindCell = (d) => { const t = templateOf(d.templateId); return t ? kindLabel(t) : esc(kindOf(d)); };
 const templateLabel = (id) => { const t = templateOf(id); return `${t ? kindLabel(t) : 'template'} <span class="mono muted">${esc(short(id, 6))}</span>`; };
 const templateLink = (id) => go(`registry/template/${id}`, templateLabel(id));
@@ -458,11 +495,44 @@ function describeTrigger(t, variables) {
   return rules.length ? rules.map(([input, rule]) => describeRule(input, rule, variables, sealedNames(t))).join('') : '<p class="empty">No trigger.</p>';
 }
 
+const textOf = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+function sortValue(column, html) {
+  const ts = /data-ts="(\d+)"/.exec(html);
+  if (ts) return ts[1];
+  const text = textOf(html);
+  if (column.num) return text.replace(/[^\d.-]/g, '');
+  return text === '-' ? '' : text.slice(0, 80).toLowerCase();
+}
+function bySortValue(a, b, direction) {
+  if (a === '' || b === '') return (a === '') - (b === '');
+  const x = Number(a), y = Number(b);
+  const order = Number.isNaN(x) || Number.isNaN(y) ? a.localeCompare(b, undefined, { numeric: true }) : x - y;
+  return direction === 'descending' ? -order : order;
+}
 function table(columns, rows, rowAttributes = () => '') {
   if (!rows.length) return '<p class="empty">Nothing here.</p>';
-  const head = columns.map((c) => `<th class="${c.num ? 'num' : ''}">${c.title}</th>`).join('');
-  const body = rows.map((row) => `<tr ${rowAttributes(row)}>${columns.map((c) => `<td class="${c.num ? 'num n' : ''}">${c.cell(row)}</td>`).join('')}</tr>`).join('');
-  return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  const key = columns.map((c) => c.title).join('|'), by = state.sorts[key];
+  const lines = rows.map((row, i) => {
+    const cells = columns.map((c) => String(c.cell(row)));
+    return { row, i, cells, values: cells.map((html, n) => sortValue(columns[n], html)) };
+  });
+  if (by) lines.sort((a, b) => bySortValue(a.values[by.column], b.values[by.column], by.direction));
+  const head = columns.map((c, n) => (c.title
+    ? `<th class="${c.num ? 'num' : ''}" aria-sort="${by?.column === n ? by.direction : 'none'}"><button class="sort" title="Sort by ${esc(textOf(c.title).toLowerCase())}">${c.title}</button></th>` : '<th></th>')).join('');
+  const body = lines.map((l) => `<tr data-i="${l.i}" ${rowAttributes(l.row)}>${columns.map((c, n) => `<td class="${c.num ? 'num n' : ''}" data-v="${l.values[n].replace(/"/g, '&quot;')}">${l.cells[n]}</td>`).join('')}</tr>`).join('');
+  return `<table data-sort="${esc(key)}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+function applySort(sorted) {
+  const by = state.sorts[sorted.dataset.sort], rows = [...sorted.tBodies[0].rows];
+  [...sorted.tHead.rows[0].cells].forEach((th, n) => { if (th.hasAttribute('aria-sort')) th.setAttribute('aria-sort', by?.column === n ? by.direction : 'none'); });
+  rows.sort(by ? (a, b) => bySortValue(a.cells[by.column].dataset.v, b.cells[by.column].dataset.v, by.direction) : (a, b) => a.dataset.i - b.dataset.i);
+  sorted.tBodies[0].append(...rows);
+}
+function sortBy(th) {
+  const key = th.closest('table').dataset.sort, column = th.cellIndex, was = state.sorts[key];
+  const direction = was?.column !== column ? 'ascending' : was.direction === 'ascending' ? 'descending' : '';
+  if (direction) state.sorts[key] = { column, direction }; else delete state.sorts[key];
+  document.querySelectorAll('table[data-sort]').forEach((t) => { if (t.dataset.sort === key) applySort(t); });
 }
 const stat = (label, fig, sub = '', alert = false, hash = '') => `<${hash ? `a href="#${hash}"` : 'div'} class="stat ${alert ? 'alert' : ''}">
   <span class="label">${label}</span><span class="fig">${fig}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</${hash ? 'a' : 'div'}>`;
@@ -474,29 +544,36 @@ function renderPulse(unreachable = false) {
     : next ? `healthy · next batch ${rel(next.at)}, ${count(next.coins, 'coin')}` : 'healthy · no batch planned';
 }
 
-// forecast time scale: log from now, a minute a unit
-function logScale(far) {
-  const k = Math.log1p(far / 60);
-  return (seconds) => Math.max(0, Math.min(100, (Math.log1p(Math.max(seconds, 0) / 60) / k) * 100));
+const HORIZON_IN_LOG_UNITS = 500, SHORTEST_HORIZON = 7200, TICK_GAP = 9, LABEL_GAP = 6;
+function logScaleTo(horizon) {
+  const unit = horizon / HORIZON_IN_LOG_UNITS, k = Math.log1p(HORIZON_IN_LOG_UNITS);
+  return (seconds) => Math.max(0, Math.min(100, (Math.log1p(Math.max(seconds, 0) / unit) / k) * 100));
 }
-const TICKS = [[60, '1m'], [600, '10m'], [3600, '1h'], [21600, '6h'], [86400, '1d'], [259200, '3d'], [604800, '7d']];
+const TICKS = [60, 600, 3600, 21600, 86400, 259200, 604800, 1209600, 2592000, 7776000, 15552000, 31536000];
+const tickLabel = (s) => (s % 86400 ? span(s) : `${s / 86400}d`);
+function ticksWithin(horizon, pct) {
+  let last = 0;
+  return TICKS.filter((s) => s < horizon * 1.05 && pct(s) - last >= TICK_GAP && (last = pct(s)));
+}
 function timeline(batches) {
   if (!batches.length) return '';
-  const t = now(), far = Math.max(num(batches[batches.length - 1].at) - t, 7200), pct = logScale(far);
+  const t = now(), far = Math.max(num(batches[batches.length - 1].at) - t, SHORTEST_HORIZON), pct = logScaleTo(far);
   const big = Math.max(...batches.map((b) => num(b.coins)), 1);
   let labelled = -Infinity;
   const marks = batches.map((b) => {
-    const x = pct(num(b.at) - t), size = 10 + 16 * Math.sqrt(num(b.coins) / big), show = x - labelled >= 6;
+    const x = pct(num(b.at) - t), size = 10 + 16 * Math.sqrt(num(b.coins) / big), show = x - labelled >= LABEL_GAP;
     if (show) labelled = x;
     const late = (b.entries || []).some((e) => num(e.deadline) < num(b.at));
-    return `<button class="m ${late ? 'late' : ''}" style="left:${x}%;--s:${size.toFixed(1)}px" data-batch="${esc(b.at)}" title="${esc(`${rel(b.at)}: ${count(b.coins, 'coin')}, ${sats(b.amount)}`)}">${show ? `<span>${num(b.coins).toLocaleString()}</span>` : ''}</button>`;
+    return `<button class="m ${late ? 'late' : ''}" style="left:${x}%;--s:${size.toFixed(1)}px" data-batch="${esc(b.at)}" title="${esc(`${rel(b.at)}: ${count(b.coins, 'coin')}, ${sats(b.amount)}${late ? ', late' : ''}`)}">${show ? `<span>${num(b.coins).toLocaleString()}</span>` : ''}</button>`;
   }).join('');
-  const ticks = [[0, 'now'], ...TICKS.filter(([s]) => s < far * 1.05)].map(([s, l]) => `<span class="tick" style="left:${pct(s)}%">${l}</span>`).join('');
-  return `<div class="tl" role="img" aria-label="${esc(count(batches.length, 'batch', 'batches'))}"><div class="rail"></div>${marks}${ticks}</div>`;
+  const ticks = [0, ...ticksWithin(far, pct)].map((s) => `<span class="tick" style="left:${pct(s)}%">${s ? tickLabel(s) : 'now'}</span>`).join('');
+  const anyLate = batches.some((b) => (b.entries || []).some((e) => num(e.deadline) < num(b.at)));
+  return `<div class="tl" role="img" aria-label="${esc(count(batches.length, 'batch', 'batches'))} over ${esc(span(far))}"><div class="rail"></div>${marks}${ticks}</div>
+    <div class="legend" style="margin:-.5rem 0 .9rem"><span><i class="dot"></i>a batch, sized by its coins, over the next ${esc(span(far))}</span>${anyLate ? '<span><i class="dot late"></i>carries a coin past its deadline</span>' : ''}</div>`;
 }
 function forecastTable(batches) {
   return table([
-    { title: 'When', cell: (b) => `<details data-at="${esc(b.at)}" ${state.open.has(String(b.at)) ? 'open' : ''}><summary>${at(b.at)} <span class="muted small">${esc(date(b.at))}</span></summary>${table([
+    { title: 'When', cell: (b) => `<details data-at="${esc(b.at)}" ${state.open.has(String(b.at)) ? 'open' : ''}><summary>${at(b.at)} <span class="muted small abs">${esc(date(b.at))}</span></summary>${table([
       { title: 'Delegation', cell: (e) => go(`delegations/${e.delegationId}`, `#${esc(e.delegationId)}`) },
       { title: 'Coins', num: true, cell: (e) => num(e.coins).toLocaleString() },
       { title: 'Amount', num: true, cell: (e) => esc(sats(e.amount)) },
@@ -693,7 +770,7 @@ function lifeBar(c, batchAt, reserve) {
   const deadline = Math.max(num(c.due), dies - reserve);
   return `<div class="life" title="${esc(`due ${rel(c.due)}, deadline ${rel(deadline)}, expires ${rel(dies)}`)}">
     <i class="win" style="left:${pct(num(c.due))}%;width:${pct(deadline) - pct(num(c.due))}%"></i>
-    <i class="res" style="left:${pct(deadline)}%;right:0"></i>
+    <i class="res" style="left:min(${pct(deadline)}%, 100% - 3px);right:0"></i>
     ${batchAt ? `<i class="b" style="left:${pct(batchAt)}%"></i>` : ''}</div>`;
 }
 
@@ -730,7 +807,7 @@ async function delegationDetail(key) {
     const coinsOf = (list) => list.reduce((a, e) => a + num(e.coins), 0), later = coinsOf(mine) - coinsOf(first);
     story = `${esc(count(coinsOf(first), 'coin'))} (${esc(sats(first.reduce((a, e) => a + num(e.amount), 0)))}) ${coinsOf(first) === 1 ? 'joins' : 'join'} the batch ${at(mine[0].at)}${others > 0 ? `, with ${esc(count(others, 'other delegation'))}` : ''}${later ? `; ${esc(count(later, 'more coin'))} follow in later batches` : ''}.`;
   }
-  else if (present.length) story = `${esc(count(present.length, 'coin'))} watched; the next becomes due ${at(Math.min(...present.map((c) => num(c.due))))}, beyond the 7-day forecast.`;
+  else if (present.length) story = `${esc(count(present.length, 'coin'))} watched; the next becomes due ${at(Math.min(...present.map((c) => num(c.due))))}; it is not among the entries the forecast lists.`;
   else story = 'No coin has arrived at its inputs yet.';
 
   view.innerHTML = `
@@ -866,7 +943,7 @@ function registryHome() {
 }
 
 const SENDS = { proof: 'an intent that joins a batch', virtual: 'an offchain transaction', onchain: 'a bitcoin transaction' };
-const mono = (text) => `<span class="mono">${esc(text)}</span>`;
+const mono = (text) => `<span class="mono nowrap">${esc(text)}</span>`;
 const intOrVariable = (v, format) => (typeof v === 'number' ? esc(format(v)) : mono(String(v).replace(/^<([a-z][a-z0-9_]*)>$/, '$1')));
 const contractName = (construction) => definitionOf(construction).contractName || 'contract';
 const spendName = (input) => `${contractName(input.contract)}.${input.spend?.function || '?'}`;
@@ -882,33 +959,52 @@ function dueText(t, input) {
   if (schedule.min_confirmations !== undefined) return `once the coin is buried under ${esc(count(schedule.min_confirmations, 'confirmation'))}${locked}`;
   return `as soon as the coin is there${locked}`;
 }
+const ref = (name) => `<span class="ref">${esc(name)}</span>`;
 function lockingText(locking) {
   if (typeof locking === 'string') return `the script <span class="mono" title="${esc(locking)}">${esc(short(locking, 14))}</span>`;
-  if (locking?.from) return `the script of ${mono(locking.from)}`;
+  if (locking?.from) return `the script of ${ref(locking.from)}`;
   return locking?.contract ? `a new ${contractLink(locking.contract)}` : '-';
 }
-const valueText = (value) => [value].flat().filter(Boolean).map((draw) => (
-  draw.amount === undefined ? `the remainder of ${mono(draw.from)}` : `${intOrVariable(draw.amount, sats)} of ${mono(draw.from)}`)).join(' + ') || '-';
+function drawWithoutAmount(d, from) {
+  const shared = (d.outputs || []).some((o) => [o.value].flat().some((v) => v?.from === from && v.amount !== undefined));
+  return `${shared ? 'the rest' : 'all'} of ${ref(from)}${d.fees?.from === from ? ', after fees' : ''}`;
+}
+const valueText = (d, value) => [value].flat().filter(Boolean).map((draw) => (
+  draw.amount === undefined ? drawWithoutAmount(d, draw.from) : `${intOrVariable(draw.amount, sats)} of ${ref(draw.from)}`)).join(' + ') || '-';
+const assetsText = (assets) => (assets || []).map((a) => (
+  a.asset === undefined ? `every asset of ${ref(a.from)}` : `${intOrVariable(a.amount, (n) => n.toLocaleString())} of ${mono(short(String(a.asset), 6))} from ${ref(a.from)}`)).join(' + ');
 function packetsText(packets) {
   const rules = (packets?.rules || []).map((r) => `packet ${esc(r.type)} of ${mono(r.from)}: ${esc(r.action)}`);
   return [...rules, packets?.unmatched === 'reject' ? 'a coin carrying a packet no rule handles is refused' : 'a packet no rule handles is dropped'].join('; ');
 }
+const PACKET_ACTIONS = { copy: 'copied from', drop: 'dropped from', emit: 'written for' };
+function coinCard(kind, side, slot, tags, facts) {
+  const rows = facts.filter(([, text]) => text).map(([label, text]) => `<dt>${label}</dt><dd>${text}</dd>`).join('');
+  return `<div class="coin ${kind}"><div class="ch"><span class="ix">${side}${slot.index === undefined ? '' : ` ${esc(slot.index)}`}</span>${slot.name}${tags.filter(Boolean).join('')}</div><dl>${rows}</dl></div>`;
+}
 function transactionPicture(t) {
   const d = doc(t), signers = signersOf(t);
-  const label = (side, x) => `${side}${x.index === undefined ? '' : ` ${esc(x.index)}`} · ${esc(x.name)}`;
-  const leafName = (i) => (i.spend?.leaf && i.spend.leaf !== i.spend.function ? `, leaf ${esc(i.spend.leaf)}` : '');
-  const ins = (d.inputs || []).map((i) => `<div class="coin spent"><b>${label('in', i)}</b><span>${esc(spendName(i))}${leafName(i)}</span>
-    <span class="small muted">${slotIsOnchain(t, i) ? 'onchain, ' : ''}due ${dueText(t, i)}</span></div>`);
-  const outs = (d.outputs || []).map((o) => [o.index, `<div class="coin ${o.locking?.from ? 'kept' : 'made'}"><b>${label('out', o)}</b><span>${lockingText(o.locking)}</span>
-    <span class="small muted">${slotIsOnchain(t, o) ? 'onchain, ' : ''}${valueText(o.value)}${o.each ? `, one for each coin of ${mono(o.each)}` : ''}</span></div>`]);
-  if (d.packets?.output_index !== undefined) outs.push([d.packets.output_index, `<div class="coin plain"><b>out ${esc(d.packets.output_index)} · extension</b><span class="small muted">the packets</span></div>`]);
+  const leafName = (i) => (i.spend?.leaf && i.spend.leaf !== i.spend.function ? `, leaf ${mono(i.spend.leaf)}` : '');
+  const ins = (d.inputs || []).map((i) => coinCard('spent', 'in', { index: i.index, name: `<b class="ref">${esc(i.name)}</b>` }, [slotIsOnchain(t, i) && tag('onchain')], [
+    ['contract', contractLink(i.contract)], ['function', `${mono(i.spend?.function || '?')}${leafName(i)}`], ['due', dueText(t, i)]]));
+  const outs = (d.outputs || []).map((o) => [o.index, coinCard(`${o.locking?.from ? 'kept' : 'made'} ${typeof o.locking === 'string' ? 'plain' : ''}`, 'out', { index: o.index, name: `<b>${esc(o.name)}</b>` },
+    [o.locking?.from ? tag('continuation') : tag('new coin', 'accent'), slotIsOnchain(t, o) && tag('onchain')], [
+      ['locked to', lockingText(o.locking)], ['value', valueText(d, o.value)], ['assets', assetsText(o.assets)], ['repeats', o.each ? `for each coin of ${ref(o.each)}` : '']])]);
+  if (d.packets?.output_index !== undefined) {
+    outs.push([d.packets.output_index, coinCard('plain', 'out', { index: d.packets.output_index, name: '<b>extension</b>' }, [], [
+      ...(d.packets.rules || []).map((r) => [`packet ${esc(r.type)}`, `${esc(PACKET_ACTIONS[r.action] || r.action)} ${ref(r.from)}`]),
+      [(d.packets.rules || []).length ? 'any other' : 'packets', d.packets.unmatched === 'reject' ? 'the coin carrying it is refused' : 'dropped']])]);
+  }
   outs.sort(([a], [b]) => (a ?? 0) - (b ?? 0));
-  return `<div class="txp">
-      <div class="side in ${ins.length > 1 ? 'many' : ''}" data-title="Inputs">${ins.join('')}</div>
-      <div class="action"><b>${esc(templateKind(t))}</b><span>${esc(SENDS[d.type] || d.type)}</span>${signers.length ? `<span class="small muted">cosigned by ${esc(signers.map((x) => SIGNERS[x].who).join(' and '))}</span>` : ''}</div>
-      <div class="side out ${outs.length > 1 ? 'many' : ''}" data-title="Outputs">${outs.map(([, html]) => html).join('')}</div>
-    </div>
-    <div class="legend"><span><i class="spent"></i>a coin the executor spends</span><span><i class="kept"></i>a continuation: the script of an input again</span><span><i class="made"></i>a coin on another script</span></div>`;
+  return `<div class="txp"><div class="flow">
+      <div class="group"><div class="gt">Inputs<span>the coins the executor spends</span></div>${ins.join('')}</div>
+      <div class="arrow"></div>
+      <div class="action"><div class="about sends">${esc(SENDS[d.type] || d.type)}</div><div class="disc">${esc(templateKind(t))}</div><div class="about">
+        ${signers.length ? `<span>cosigned by ${esc(signers.map((x) => SIGNERS[x].who).join(' and '))}</span>` : ''}
+        ${d.fees ? `<span>at most ${intOrVariable(d.fees.max, sats)} of ${ref(d.fees.from)} may leave as fees</span>` : ''}</div></div>
+      <div class="arrow"></div>
+      <div class="group"><div class="gt">Outputs<span>the coins the transaction creates</span></div>${outs.map(([, html]) => html).join('')}</div>
+    </div></div>`;
 }
 
 async function templateDetail(id) {
@@ -1123,6 +1219,8 @@ document.addEventListener('click', (event) => {
   const link = event.target.closest('a[href]');
   if (link?.dataset.tfilter) Object.assign(listState, { status: '', templateId: link.dataset.tfilter, streamId: '' });
   if (link) return; // links route themselves; a row is a link only where none is clicked
+  const sorter = event.target.closest('button.sort');
+  if (sorter) return sortBy(sorter.closest('th'));
   const el = event.target.closest('[data-go], [data-copy], [data-cancel], [data-resume], [data-template], [data-stream], [data-deltemplate], [data-delartifact], [data-register], [data-batch]');
   if (!el) return;
   const d = el.dataset;
