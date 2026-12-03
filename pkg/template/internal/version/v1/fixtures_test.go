@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,7 +42,7 @@ func TestFixtures(t *testing.T) {
 	for _, name := range []string{
 		"renew.json", "board.json", "counter.json", "vhtlc_claim.json", "vhtlc_refund.json",
 		"claim.json", "onchain_release.json", "counter_seed.json", "minimal.json",
-		"compiler_vhtlc_claim.json", "compiler_htlc_claim.json",
+		"htlc.json", "htlc_onchain.json",
 	} {
 		t.Run(name, func(t *testing.T) {
 			tmpl, err := Parse(fixture(t, name), docs)
@@ -438,104 +439,158 @@ func TestVHTLCClaimCovenant(t *testing.T) {
 	require.Error(t, claim(func(o *wire.TxOut) { o.Value-- }), "one satoshi less")
 }
 
-func TestCompiledVHTLCCovenant(t *testing.T) {
-	receiver := bytes.Repeat([]byte{0x51}, 32)
-	tmpl := parseFixture(t, "compiler_vhtlc_claim.json")
-	instantiate := func(sources []*model.Source) *Instance {
-		inst, err := tmpl.Instantiate(model.Context{
-			Keys: model.Keys{Operator: testKey(t, 3)}, Sources: sources,
-			Variables: map[string][]byte{
-				"sender":                  testKey(t, 4).SerializeCompressed(),
-				"receiver":                testKey(t, 5).SerializeCompressed(),
-				"refund_locktime":         asm.ScriptNum(500_000_001),
-				"unilateral_claim_delay":  asm.ScriptNum(144),
-				"unilateral_refund_delay": asm.ScriptNum(288),
-				"unilateral_refund_without_receiver_delay": asm.ScriptNum(432),
-				"receiver_program":                         receiver,
-				"sender_program":                           bytes.Repeat([]byte{0x52}, 32),
-				"max_fee":                                  asm.ScriptNum(500),
-				"min_claim_value":                          asm.ScriptNum(0),
-				"asset_txid":                               make([]byte, 32),
-				"asset_gidx":                               asm.ScriptNum(0),
-				"min_asset_amount":                         asm.ScriptNum(0),
-				"preimage":                                 bytes.Repeat([]byte{7}, 32),
-			},
-			Decrypt: func(ciphertext []byte) ([]byte, error) { return ciphertext, nil },
-		})
-		require.NoError(t, err)
-		return inst
+func TestHTLCCovenant(t *testing.T) {
+	tmpl := parseFixture(t, "htlc.json")
+	held := make([]byte, 34)
+	for i := range held {
+		held[i] = byte(i + 1)
 	}
-	htlc := sourceWith(t, 100_000)
-	lockTo(htlc, instantiate(nil).PkScript(0))
-	htlc.Assets = []model.Asset{{ID: assetID(9), Amount: 21}}
-	sources := []*model.Source{htlc}
-	act, err := instantiate(sources).Build(sources, model.Fee{Dust: 330})
-	require.NoError(t, err)
-	require.Equal(t, append([]byte{0x51, 0x20}, receiver...), act.Tx.UnsignedTx.TxOut[0].PkScript)
+	lookedUp := slices.Clone(held[:32])
+	slices.Reverse(lookedUp)
+	lessSats := func(n int64) func(*testing.T, *wire.MsgTx) {
+		return func(_ *testing.T, tx *wire.MsgTx) { tx.TxOut[0].Value -= n }
+	}
+	fixtures := []struct {
+		name                                        string
+		minClaimSat, claimFeeCapSat, minAssetAmount int64
+		withoutAsset                                bool
+		edit                                        func(*testing.T, *wire.MsgTx)
+		ineligible                                  bool
+		err                                         string
+	}{
+		{name: "the whole coin to the receiver"},
+		{name: "a coin below the least amount", minClaimSat: 100_001, ineligible: true},
+		{name: "a fee at the cap", claimFeeCapSat: 500, edit: lessSats(500)},
+		{
+			name: "a fee above the cap", claimFeeCapSat: 500, edit: lessSats(501),
+			err: "OP_VERIFY failed",
+		},
+		{name: "the least amount", minClaimSat: 99_800, claimFeeCapSat: 500, edit: lessSats(200)},
+		{
+			name: "less than the least amount", minClaimSat: 99_800, claimFeeCapSat: 500,
+			edit: lessSats(201), err: "OP_VERIFY failed",
+		},
+		{
+			name: "another program",
+			edit: func(_ *testing.T, tx *wire.MsgTx) { tx.TxOut[0].PkScript = otherScript },
+			err:  "OP_EQUALVERIFY failed",
+		},
+		{
+			name: "assets sent elsewhere",
+			edit: func(t *testing.T, tx *wire.MsgTx) { moveAssets(t, tx, 1) },
+			err:  "source assets",
+		},
+		{name: "the least asset amount", minAssetAmount: 21},
+		{name: "less than the least asset amount", minAssetAmount: 22, ineligible: true},
+		{
+			name: "a coin without the asset", minAssetAmount: 21, withoutAsset: true,
+			ineligible: true,
+		},
+		{name: "a coin without an asset it needs none of", withoutAsset: true},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			variables := htlcVariables(t, f.minClaimSat, f.claimFeeCapSat)
+			variables["asset_txid"] = lookedUp
+			variables["asset_gidx"] = asm.ScriptNum(int64(binary.LittleEndian.Uint16(held[32:])))
+			variables["min_asset_amount"] = asm.ScriptNum(f.minAssetAmount)
+			htlc := sourceWith(t, 100_000)
+			lockTo(htlc, instantiateWith(t, tmpl, variables).PkScript(0))
+			if !f.withoutAsset {
+				htlc.Assets = []model.Asset{{ID: held, Amount: 21}}
+			}
+			act, err := instantiateWith(t, tmpl, variables, htlc).
+				Build([]*model.Source{htlc}, model.Fee{Dust: 330})
+			if f.ineligible {
+				require.ErrorIs(t, err, failure.ErrIneligible)
+				require.NotErrorIs(t, err, failure.ErrUnaffordable)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(
+				t, append([]byte{0x51, 0x20}, variables["receiver_program"]...),
+				act.Tx.UnsignedTx.TxOut[0].PkScript,
+			)
+			require.EqualValues(t, 100_000, act.Tx.UnsignedTx.TxOut[0].Value)
 
-	require.NoError(t, spendEdited(t, act, htlc, nil))
-	require.NoError(
-		t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) { tx.TxOut[0].Value -= 500 }), "max_fee",
-	)
-	require.ErrorContains(
-		t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) { tx.TxOut[0].Value -= 501 }),
-		"OP_VERIFY failed", "a fee above max_fee",
-	)
-	require.ErrorContains(
-		t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) { tx.TxOut[0].PkScript = otherScript }),
-		"OP_EQUALVERIFY failed", "another program",
-	)
-	require.ErrorContains(
-		t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) { moveAssets(t, tx, 1) }),
-		"source assets", "assets sent elsewhere",
-	)
+			err = spendEdited(t, act, htlc, func(tx *wire.MsgTx) {
+				if f.edit != nil {
+					f.edit(t, tx)
+				}
+			})
+			if f.err != "" {
+				require.ErrorContains(t, err, f.err)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
 }
 
-func TestCompiledHTLCCovenant(t *testing.T) {
-	receiver := testKey(t, 5).SerializeCompressed()
-	tmpl := parseFixture(t, "compiler_htlc_claim.json")
-	bindings := model.Bindings{
-		Keys: model.Keys{Operator: testKey(t, 3)},
-		Variables: map[string][]byte{
-			"sender":         testKey(t, 4).SerializeCompressed(),
-			"receiver":       receiver,
-			"refund_time":    asm.ScriptNum(500_000_001),
-			"sender_program": bytes.Repeat([]byte{0x52}, 32),
-			"preimage":       []byte("a preimage of any length"),
+func TestHTLCOnchainCovenant(t *testing.T) {
+	tmpl := parseFixture(t, "htlc_onchain.json")
+	fixtures := []struct {
+		name                                string
+		minClaimSat, minAssetAmount, charge int64
+		edit                                func(*wire.MsgTx)
+		refused                             error
+		err                                 string
+	}{
+		{name: "a fee below the cap", charge: 400},
+		{name: "a fee at the cap", charge: 500},
+		{name: "a fee above the cap", charge: 501, refused: failure.ErrUnaffordable},
+		{name: "the least amount after the fee cap", minClaimSat: 99_500, charge: 500},
+		{
+			name: "a coin short of the least amount after the fee cap", minClaimSat: 99_501,
+			charge: 400, refused: failure.ErrIneligible,
+		},
+		{
+			name: "an asset minimum", minAssetAmount: 1, charge: 400,
+			refused: failure.ErrIneligible,
+		},
+		{
+			name: "a payout short of the cap", charge: 500,
+			edit: func(tx *wire.MsgTx) { tx.TxOut[0].Value-- }, err: "OP_VERIFY failed",
+		},
+		{
+			name: "another program", charge: 400,
+			edit: func(tx *wire.MsgTx) { tx.TxOut[0].PkScript = otherScript },
+			err:  "OP_EQUALVERIFY failed",
 		},
 	}
-	_, err := tmpl.Bind(bindings)
-	require.ErrorIs(t, err, failure.ErrUnsupported, "a leaf names the operator's exit delay")
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			variables := htlcVariables(t, f.minClaimSat, 500)
+			variables["min_asset_amount"] = asm.ScriptNum(f.minAssetAmount)
+			htlc := sourceWith(t, 100_000)
+			lockTo(htlc, instantiateWith(t, tmpl, variables).PkScript(0))
+			act, err := instantiateWith(t, tmpl, variables, htlc).Build(
+				[]*model.Source{htlc},
+				model.Fee{Dust: 330, Onchain: func(int) uint64 { return uint64(f.charge) }},
+			)
+			if f.refused != nil {
+				require.ErrorIs(t, err, f.refused)
+				require.Equal(
+					t, errors.Is(f.refused, failure.ErrUnaffordable),
+					errors.Is(err, failure.ErrUnaffordable),
+				)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(
+				t, append([]byte{0x51, 0x20}, variables["receiver_program"]...),
+				act.Tx.UnsignedTx.TxOut[0].PkScript,
+			)
+			require.Equal(t, 100_000-f.charge, act.Tx.UnsignedTx.TxOut[0].Value)
 
-	bindings.Keys.ExitDelay = arklib.RelativeLocktime{Type: arklib.LocktimeTypeBlock, Value: 144}
-	bound, err := tmpl.Bind(bindings)
-	require.NoError(t, err)
-	runtime := model.Runtime{
-		Decrypt: func(ciphertext []byte) ([]byte, error) { return ciphertext, nil },
+			err = spendEdited(t, act, htlc, f.edit)
+			if f.err != "" {
+				require.ErrorContains(t, err, f.err)
+				return
+			}
+			require.NoError(t, err)
+		})
 	}
-	watch, err := bound.InputContracts(runtime)
-	require.NoError(t, err)
-	htlc := sourceWith(t, 100_000)
-	lockTo(htlc, watch.PkScript(0))
-	act, err := bound.Build(model.BuildRequest{
-		Sources: []*model.Source{htlc}, Fee: model.Fee{Dust: 330}, Runtime: runtime,
-	})
-	require.NoError(t, err)
-
-	singleSig, err := contract.Build(
-		tmpl.outputs[0].locking.contract.def,
-		map[string]asm.Value{"user": {Type: "pubkey", Raw: receiver}}, bindings.Keys, nil,
-	)
-	require.NoError(t, err)
-	require.Equal(
-		t, singleSig.PkScript, act.Tx.UnsignedTx.TxOut[0].PkScript,
-		"the payout is the receiver's SingleSig, the program the covenant compares",
-	)
-	require.NoError(t, spendEdited(t, act, htlc, nil))
-	require.Error(
-		t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) { tx.TxOut[0].PkScript = otherScript }),
-		"another program",
-	)
 }
 
 func TestNonInteractiveClaimAddress(t *testing.T) {
@@ -1272,6 +1327,38 @@ type vhtlcVec struct {
 	Operator, Preimage, ReceiverProgram, PkScript string
 	Tapscripts                                    []string
 	Vars                                          map[string]string
+}
+
+func htlcVariables(t *testing.T, minClaimSat, claimFeeCapSat int64) map[string][]byte {
+	t.Helper()
+	return map[string][]byte{
+		"sender":             testKey(t, 4).SerializeCompressed(),
+		"receiver":           testKey(t, 5).SerializeCompressed(),
+		"preimage":           bytes.Repeat([]byte{7}, 32),
+		"refund_locktime":    asm.ScriptNum(500_000_001),
+		"claim_delay":        asm.ScriptNum(144),
+		"joint_refund_delay": asm.ScriptNum(288),
+		"solo_refund_delay":  asm.ScriptNum(432),
+		"receiver_program":   bytes.Repeat([]byte{0x51}, 32),
+		"sender_program":     bytes.Repeat([]byte{0x52}, 32),
+		"min_claim_sat":      asm.ScriptNum(minClaimSat),
+		"claim_fee_cap_sat":  asm.ScriptNum(claimFeeCapSat),
+		"asset_txid":         make([]byte, 32),
+		"asset_gidx":         asm.ScriptNum(0),
+		"min_asset_amount":   asm.ScriptNum(0),
+	}
+}
+
+func instantiateWith(
+	t *testing.T, tmpl *Template, variables map[string][]byte, sources ...*model.Source,
+) *Instance {
+	t.Helper()
+	inst, err := tmpl.Instantiate(model.Context{
+		Keys: model.Keys{Operator: testKey(t, 3)}, Sources: sources, Variables: variables,
+		Decrypt: func(ciphertext []byte) ([]byte, error) { return ciphertext, nil },
+	})
+	require.NoError(t, err)
+	return inst
 }
 
 func vhtlcVector(t *testing.T) vhtlcVec {

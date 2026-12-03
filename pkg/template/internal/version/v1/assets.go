@@ -360,6 +360,28 @@ func (i *Instance) issueGroup(
 func assetGroup(
 	t *Template, sources []*model.Source, a *allocation, id string,
 ) (*asset.AssetGroup, error) {
+	ins, err := assetInputs(sources, id)
+	if err != nil {
+		return nil, err
+	}
+	var outs []asset.AssetOutput
+	for k, o := range t.outputs {
+		if n := a.assets[k][id]; n > 0 {
+			out, err := asset.NewAssetOutput(o.index, n)
+			if err != nil {
+				return nil, err
+			}
+			outs = append(outs, *out)
+		}
+	}
+	aid, err := asset.NewAssetIdFromString(id)
+	if err != nil {
+		return nil, err
+	}
+	return asset.NewAssetGroup(aid, nil, ins, outs, nil)
+}
+
+func assetInputs(sources []*model.Source, id string) ([]asset.AssetInput, error) {
 	var ins []asset.AssetInput
 	for slot, s := range sources {
 		held := uint64(0)
@@ -377,19 +399,5 @@ func assetGroup(
 		}
 		ins = append(ins, *in)
 	}
-	var outs []asset.AssetOutput
-	for k, o := range t.outputs {
-		if n := a.assets[k][id]; n > 0 {
-			out, err := asset.NewAssetOutput(o.index, n)
-			if err != nil {
-				return nil, err
-			}
-			outs = append(outs, *out)
-		}
-	}
-	aid, err := asset.NewAssetIdFromString(id)
-	if err != nil {
-		return nil, err
-	}
-	return asset.NewAssetGroup(aid, nil, ins, outs, nil)
+	return ins, nil
 }

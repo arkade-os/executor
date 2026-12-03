@@ -2,7 +2,9 @@ package v1
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/hex"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -27,6 +29,52 @@ func TestEvalReadsSourcePacket(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.Equal(t, owner, got)
+}
+
+func TestEvalReadsHeldAssets(t *testing.T) {
+	first, second := sourceWith(t, 100_000), sourceWith(t, 50_000)
+	first.Assets = []model.Asset{{ID: assetID(9), Amount: 21}}
+	second.Assets = []model.Asset{{ID: assetID(9), Amount: 5}, {ID: assetID(8), Amount: 7}}
+	lookup := func(input int, id []byte) string {
+		return fmt.Sprintf(
+			"%d 0x%x %d OP_INSPECTINASSETLOOKUP OP_DROP", input, id[:32],
+			binary.LittleEndian.Uint16(id[32:]),
+		)
+	}
+	fixtures := []struct {
+		name     string
+		sources  []*model.Source
+		expr     string
+		expected int64
+	}{
+		{
+			name: "the amount an input holds", sources: []*model.Source{first, second},
+			expr: lookup(1, assetID(9)), expected: 5,
+		},
+		{
+			name: "an asset the input lacks", sources: []*model.Source{first, second},
+			expr: lookup(0, assetID(8)),
+		},
+		{
+			name: "an input without assets", sources: []*model.Source{sourceWith(t, 100_000)},
+			expr: lookup(0, assetID(9)),
+		},
+		{
+			name: "the number of assets of an input", sources: []*model.Source{first, second},
+			expr: "1 OP_INSPECTINASSETCOUNT", expected: 2,
+		},
+		{
+			name: "an asset of an input by its position", sources: []*model.Source{first, second},
+			expr: "1 0 OP_INSPECTINASSETAT OP_NIP OP_NIP", expected: 7,
+		},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			got, err := newDraft(model.Virtual, f.sources).eval(strings.Fields(f.expr), 0, nil)
+			require.NoError(t, err)
+			require.Equal(t, asm.ScriptNum(f.expected), got)
+		})
+	}
 }
 
 func TestEvalCounter(t *testing.T) {

@@ -13,7 +13,6 @@ import (
 var (
 	forbiddenPrefixes = []string{
 		"OP_INSPECTOUTPUT", "OP_INSPECTOUTASSET", "OP_INSPECTASSETGROUP", "OP_INSPECTINPUTARKADE",
-		"OP_INSPECTINASSET",
 	}
 	forbiddenOps = []string{
 		"OP_INSPECTNUMOUTPUTS", "OP_TUNNEL", "OP_INSPECTPACKET", "OP_INSPECTNUMASSETGROUPS",
@@ -40,7 +39,7 @@ func init() {
 func ContextFree(tokens []string) bool {
 	return !slices.ContainsFunc(tokens, func(tok string) bool {
 		return forbidden(tok) || strings.HasPrefix(tok, "OP_INSPECTINPUT") ||
-			slices.Contains(contextOps, tok)
+			strings.HasPrefix(tok, "OP_INSPECTINASSET") || slices.Contains(contextOps, tok)
 	})
 }
 
@@ -122,7 +121,6 @@ func CheckScript(script []byte, contextFree bool) error {
 	return nil
 }
 
-// forbidden reports whether tok observes outputs, assets or signatures.
 func forbidden(tok string) bool {
 	return slices.Contains(forbiddenOps, tok) ||
 		slices.ContainsFunc(

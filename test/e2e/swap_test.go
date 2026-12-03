@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"slices"
 	"testing"
@@ -16,10 +17,15 @@ import (
 	clientlib "github.com/arkade-os/arkd/pkg/client-lib"
 	offchaintx "github.com/arkade-os/arkd/pkg/client-lib/offchain-tx"
 	executorv1 "github.com/arkade-os/executor/api-spec/protobuf/gen/executor/v1"
+	"github.com/arkade-os/executor/internal/config"
+	template "github.com/arkade-os/executor/pkg/template"
 	"github.com/arkade-os/executor/pkg/template/ecies"
 	"github.com/arkade-os/executor/pkg/template/packets"
+	"github.com/arkade-os/executor/templates"
 	"github.com/arkade-os/executor/test/daemon"
+	"github.com/btcsuite/btcd/address/v2"
 	"github.com/btcsuite/btcd/btcec/v2/schnorr"
+	"github.com/btcsuite/btcd/chaincfg/v2"
 	"github.com/stretchr/testify/require"
 )
 
@@ -28,6 +34,134 @@ func TestVHTLCClaimIsPrompt(t *testing.T) {
 	paid, took := swapClaim(t, start(t), fixture(t, "vhtlc_claim.json"))
 	require.EqualValues(t, 10_000, paid.Amount)
 	require.Less(t, took, 30*time.Second)
+}
+
+func TestDefaultHTLCClaim(t *testing.T) {
+	d := start(t)
+	claim := defaultTemplate(t, "htlc.json")
+	swap := newHTLC(t, d, claim)
+
+	w := registerDelegation(t, d, claim, swap.variables)
+	funding, err := fundedWallet(t).SendOffChain(
+		t.Context(), []clientlib.Receiver{{To: w.Inputs[0].Address, Amount: 10_000}},
+	)
+	require.NoError(t, err)
+	paid := waitForVtxo(t, d, hex.EncodeToString(swap.receiverScript), funding)
+	require.EqualValues(t, 10_000, paid.Amount)
+	requirePreimage(t, d, paid, swap)
+	oneSucceeded(t, d, w.Id)
+}
+
+func TestDefaultHTLCClaimSkipsACoinBelowTheLeastAmount(t *testing.T) {
+	d := start(t, func(c *config.Config) { c.TemplateMaxFailures = 1 })
+	claim := defaultTemplate(t, "htlc.json")
+	alice := fundedWallet(t)
+
+	short := newHTLC(t, d, claim)
+	w := registerDelegation(t, d, claim, short.variables)
+	funding, err := alice.SendOffChain(
+		t.Context(), []clientlib.Receiver{{To: w.Inputs[0].Address, Amount: 9_999}},
+	)
+	require.NoError(t, err)
+	neverSpent(t, d, funding+":0")
+	require.Empty(t, vtxosAt(t, d, hex.EncodeToString(short.receiverScript)), "nothing was paid")
+
+	control := newHTLC(t, d, claim)
+	w = registerDelegation(t, d, claim, control.variables)
+	funding, err = alice.SendOffChain(
+		t.Context(), []clientlib.Receiver{{To: w.Inputs[0].Address, Amount: 10_000}},
+	)
+	require.NoError(t, err)
+	paid := waitForVtxo(t, d, hex.EncodeToString(control.receiverScript), funding)
+	require.EqualValues(t, 10_000, paid.Amount, "the short coin did not disable the template")
+}
+
+func TestDefaultHTLCClaimOfAnAsset(t *testing.T) {
+	d := start(t)
+	alice := fundedWallet(t)
+	issued, err := alice.IssueAsset(t.Context(), assetAmount, nil, nil)
+	require.NoError(t, err)
+	held := clientlib.Asset{AssetId: issued.IssuedAssets[0].String(), Amount: assetAmount}
+
+	claim := defaultTemplate(t, "htlc.json")
+	swap := newHTLC(t, d, claim)
+	swap.holds(t, held)
+	w := registerDelegation(t, d, claim, swap.variables)
+	funding, err := alice.SendOffChain(t.Context(), []clientlib.Receiver{
+		{To: w.Inputs[0].Address, Amount: 10_000, Assets: []clientlib.Asset{held}},
+	})
+	require.NoError(t, err)
+	paid := waitForVtxo(t, d, hex.EncodeToString(swap.receiverScript), funding)
+	require.EqualValues(t, 10_000, paid.Amount)
+	require.Equal(t, []clientlib.Asset{held}, paid.Assets)
+	requirePreimage(t, d, paid, swap)
+	oneSucceeded(t, d, w.Id)
+}
+
+func TestDefaultHTLCClaimSkipsACoinWithoutTheAsset(t *testing.T) {
+	d := start(t, func(c *config.Config) { c.TemplateMaxFailures = 1 })
+	claim := defaultTemplate(t, "htlc.json")
+	alice := fundedWallet(t)
+	issued, err := alice.IssueAsset(t.Context(), assetAmount, nil, nil)
+	require.NoError(t, err)
+	held := clientlib.Asset{AssetId: issued.IssuedAssets[0].String(), Amount: assetAmount}
+
+	bare := newHTLC(t, d, claim)
+	bare.holds(t, held)
+	w := registerDelegation(t, d, claim, bare.variables)
+	funding, err := alice.SendOffChain(
+		t.Context(), []clientlib.Receiver{{To: w.Inputs[0].Address, Amount: 10_000}},
+	)
+	require.NoError(t, err)
+	neverSpent(t, d, funding+":0")
+	require.Empty(t, vtxosAt(t, d, hex.EncodeToString(bare.receiverScript)), "nothing was paid")
+
+	control := newHTLC(t, d, claim)
+	control.holds(t, held)
+	w = registerDelegation(t, d, claim, control.variables)
+	funding, err = alice.SendOffChain(t.Context(), []clientlib.Receiver{
+		{To: w.Inputs[0].Address, Amount: 10_000, Assets: []clientlib.Asset{held}},
+	})
+	require.NoError(t, err)
+	paid := waitForVtxo(t, d, hex.EncodeToString(control.receiverScript), funding)
+	require.Equal(
+		t, []clientlib.Asset{held}, paid.Assets, "the bare coin did not disable the template",
+	)
+}
+
+func TestDefaultOnchainHTLCClaim(t *testing.T) {
+	d := start(t)
+	claim := defaultTemplate(t, "htlc_onchain.json")
+	swap := newHTLC(t, d, claim)
+	swap.variables["min_claim_sat"] = daemon.ScriptNum(18_000)
+	swap.variables["claim_fee_cap_sat"] = daemon.ScriptNum(2_000)
+
+	w := registerDelegation(t, d, claim, swap.variables)
+	faucet(t, w.Inputs[0].Address, 20_000)
+	oneSucceeded(t, d, w.Id)
+	mine(t, 1)
+
+	addr, err := address.NewAddressTaproot(swap.receiverScript[2:], &chaincfg.RegressionNetParams)
+	require.NoError(t, err)
+	var paid []struct {
+		Txid  string `json:"txid"`
+		Value int64  `json:"value"`
+	}
+	require.Eventually(t, func() bool {
+		getJSON(t, explorerURL+"/address/"+addr.EncodeAddress()+"/utxo", &paid)
+		return len(paid) == 1
+	}, 30*time.Second, time.Second, "the receiver was not paid")
+	require.GreaterOrEqual(t, paid[0].Value, int64(18_000))
+	var claimTx struct {
+		Vin []struct {
+			Witness []string `json:"witness"`
+		} `json:"vin"`
+	}
+	getJSON(t, explorerURL+"/tx/"+paid[0].Txid, &claimTx)
+	require.Contains(
+		t, claimTx.Vin[0].Witness, hex.EncodeToString(swap.preimage),
+		"the claim reveals the preimage",
+	)
 }
 
 func TestStreamClaim(t *testing.T) {
@@ -139,6 +273,54 @@ func newSwap(t *testing.T, d executor, templateID string) swap {
 		receiverScript: append([]byte{0x51, 0x20}, program...),
 		preimage:       preimage,
 	}
+}
+
+func defaultTemplate(t *testing.T, name string) string {
+	t.Helper()
+	doc, err := template.Decode(templates.Templates[name])
+	require.NoError(t, err)
+	return doc.ID()
+}
+
+func newHTLC(t *testing.T, d executor, templateID string) swap {
+	t.Helper()
+	preimage := make([]byte, 32)
+	_, err := rand.Read(preimage)
+	require.NoError(t, err)
+	sender, receiver := pubKey(t), pubKey(t)
+	program := schnorr.SerializePubKey(receiver)
+	return swap{
+		variables: map[string]string{
+			"sender":             hex.EncodeToString(sender.SerializeCompressed()),
+			"receiver":           hex.EncodeToString(receiver.SerializeCompressed()),
+			"preimage":           seal(t, d, templateID, preimage),
+			"refund_locktime":    daemon.ScriptNum(time.Now().Add(24 * time.Hour).Unix()),
+			"claim_delay":        daemon.ScriptNum(1<<22 | 2),
+			"joint_refund_delay": daemon.ScriptNum(1<<22 | 2),
+			"solo_refund_delay":  daemon.ScriptNum(1<<22 | 4),
+			"receiver_program":   hex.EncodeToString(program),
+			"sender_program":     hex.EncodeToString(schnorr.SerializePubKey(sender)),
+			"min_claim_sat":      daemon.ScriptNum(10_000),
+			"claim_fee_cap_sat":  daemon.ScriptNum(0),
+			"asset_txid":         hex.EncodeToString(make([]byte, 32)),
+			"asset_gidx":         daemon.ScriptNum(0),
+			"min_asset_amount":   daemon.ScriptNum(0),
+		},
+		receiverScript: append([]byte{0x51, 0x20}, program...),
+		preimage:       preimage,
+	}
+}
+
+func (s swap) holds(t *testing.T, asset clientlib.Asset) {
+	t.Helper()
+	id, err := hex.DecodeString(asset.AssetId)
+	require.NoError(t, err)
+	// OP_INSPECTOUTASSETLOOKUP reads the txid in the reverse of the asset id's byte order
+	txid := slices.Clone(id[:32])
+	slices.Reverse(txid)
+	s.variables["asset_txid"] = hex.EncodeToString(txid)
+	s.variables["asset_gidx"] = daemon.ScriptNum(int64(binary.LittleEndian.Uint16(id[32:])))
+	s.variables["min_asset_amount"] = daemon.ScriptNum(int64(asset.Amount))
 }
 
 func seal(t *testing.T, d executor, templateID string, plaintext []byte) string {

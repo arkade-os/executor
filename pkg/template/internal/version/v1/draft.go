@@ -1,12 +1,15 @@
 package v1
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/arkade-os/executor/pkg/template/internal/model"
 
+	"github.com/arkade-os/arkd/pkg/ark-lib/asset"
 	"github.com/arkade-os/emulator/pkg/arkade"
 	"github.com/arkade-os/executor/pkg/template/internal/asm"
 	"github.com/arkade-os/executor/pkg/template/internal/failure"
@@ -85,6 +88,11 @@ func (d *draft) eval(tokens []string, input int, lookup asm.Lookup) ([]byte, err
 	if src != nil && !src.Expiry.IsZero() {
 		arkade.WithExpiry(src.Expiry.Unix())(vm)
 	}
+	held, err := d.heldAssets()
+	if err != nil {
+		return nil, fmt.Errorf("%w: expression: %v", failure.ErrIneligible, err)
+	}
+	vm.SetAssetPacket(held)
 	for done := false; !done; {
 		if done, err = vm.Step(); err != nil {
 			return nil, fmt.Errorf("%w: expression: %s", failure.ErrIneligible, vmError(err))
@@ -99,6 +107,39 @@ func (d *draft) eval(tokens []string, input int, lookup asm.Lookup) ([]byte, err
 		)
 	}
 	return stack[0], nil
+}
+
+func (d *draft) heldAssets() (asset.Packet, error) {
+	sources := d.sources
+	if len(sources) > 0 && sources[0] == nil {
+		sources = sources[1:]
+	}
+	ids := map[string]bool{}
+	for _, s := range sources {
+		for _, as := range s.Assets {
+			ids[hex.EncodeToString(as.ID)] = true
+		}
+	}
+	packet := asset.Packet{}
+	for _, id := range slices.Sorted(maps.Keys(ids)) {
+		ins, err := assetInputs(sources, id)
+		if err != nil {
+			return nil, err
+		}
+		if len(ins) == 0 {
+			continue
+		}
+		aid, err := asset.NewAssetIdFromString(id)
+		if err != nil {
+			return nil, err
+		}
+		group, err := asset.NewAssetGroup(aid, nil, ins, nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		packet = append(packet, *group)
+	}
+	return packet, nil
 }
 
 // source is nil for an intent's message input; false when op is unknown or refused.
