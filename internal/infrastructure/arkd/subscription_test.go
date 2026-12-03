@@ -110,6 +110,19 @@ type fakeIndexer struct {
 	removed   map[string][][]string
 	updateErr error
 	stopped   int
+	vtxos     []clientlib.Vtxo
+	after     []int64
+}
+
+func (f *fakeIndexer) GetVtxos(
+	_ context.Context, opts ...clientlib.GetVtxosOption,
+) (*clientlib.VtxosResponse, error) {
+	o, err := clientlib.ApplyGetVtxosOptions(opts...)
+	if err != nil {
+		return nil, err
+	}
+	f.after = append(f.after, o.After)
+	return &clientlib.VtxosResponse{Vtxos: f.vtxos}, nil
 }
 
 func (f *fakeIndexer) NewSubscription(

@@ -256,6 +256,90 @@ func TestSettleFindsAnOnchainSpender(t *testing.T) {
 	require.Equal(t, []string{"commitment"}, saved.attempt.Spenders())
 }
 
+func TestReconcileAll(t *testing.T) {
+	began := time.Unix(1_700_000_000, 0)
+	fixtures := []struct {
+		name                  string
+		reconciledAsOf, since time.Time
+		err                   error
+		answered              bool
+	}{
+		{name: "every vtxo until arkd answered one", answered: true},
+		{
+			name:           "then those updated since it began, less the overlap",
+			reconciledAsOf: began, since: began.Add(-reconcileOverlap), answered: true,
+		},
+		{name: "arkd does not answer", err: errors.New("down")},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			indexer := &vtxosIndexer{err: f.err}
+			s := &Service{
+				indexer: indexer, coins: scriptCoins{scripts: []string{"aa"}}, ctx: t.Context(),
+				events: make(chan any, 2), reconciledAsOf: f.reconciledAsOf,
+			}
+
+			s.reconcileAll()
+			s.wg.Wait()
+			require.True(t, s.reconciling)
+			require.Equal(t, []string{"aa"}, indexer.queried)
+			require.Equal(t, f.since, indexer.since)
+			done, ok := (<-s.events).(reconcileDone)
+			if !ok {
+				done = (<-s.events).(reconcileDone)
+			}
+			require.Equal(t, f.answered, done.answered)
+			require.False(t, done.began.IsZero())
+		})
+	}
+}
+
+func TestReconcile(t *testing.T) {
+	updated := time.Unix(1_700_000_000, 0)
+	vtxo := ports.Output{Outpoint: "a:0", Script: "aa"}
+	fixtures := []struct {
+		name  string
+		since time.Time
+		vtxos []ports.Output
+		err   error
+		want  *reconciled
+		ok    bool
+	}{
+		{
+			name:  "every vtxo of every script",
+			vtxos: []ports.Output{vtxo},
+			want: &reconciled{
+				vtxos: map[string][]ports.Output{"aa": {vtxo}, "bb": nil}, complete: true,
+			},
+			ok: true,
+		},
+		{
+			name:  "only the vtxos updated since",
+			since: updated,
+			vtxos: []ports.Output{vtxo},
+			want:  &reconciled{vtxos: map[string][]ports.Output{"aa": {vtxo}}},
+			ok:    true,
+		},
+		{name: "nothing updated since", since: updated, ok: true},
+		{name: "arkd does not answer", err: errors.New("down")},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			indexer := &vtxosIndexer{vtxos: f.vtxos, err: f.err}
+			s := &Service{indexer: indexer, ctx: t.Context(), events: make(chan any, 1)}
+
+			require.Equal(t, f.ok, s.reconcile([]string{"aa", "bb"}, f.since))
+			require.Equal(t, []string{"aa", "bb"}, indexer.queried)
+			require.Equal(t, f.since, indexer.since)
+			if f.want == nil {
+				require.Empty(t, s.events)
+				return
+			}
+			require.Equal(t, *f.want, <-s.events)
+		})
+	}
+}
+
 func delegationService(t *testing.T) *delegationapp.Service {
 	t.Helper()
 	key, err := btcec.NewPrivateKey()
@@ -399,6 +483,13 @@ type missingDelegation struct {
 func (missingDelegation) Get(context.Context, int64) (*delegation.Delegation, error) {
 	return nil, delegation.ErrDelegationNotFound
 }
+
+type scriptCoins struct {
+	delegation.CoinRepository
+	scripts []string
+}
+
+func (c scriptCoins) Scripts(context.Context, bool) ([]string, error) { return c.scripts, nil }
 
 type releaseCoins struct{ delegation.CoinRepository }
 

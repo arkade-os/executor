@@ -32,8 +32,9 @@ type ScriptEvent struct {
 
 // Indexer reports the vtxos at scripts, by query and by push.
 type Indexer interface {
-	// Vtxos lists every vtxo at the scripts, spent ones included, however many scripts.
-	Vtxos(ctx context.Context, scripts []string) ([]Output, error)
+	// Vtxos lists the vtxos at the scripts that arkd updated since since, every one when it is
+	// zero, spent ones included, however many scripts. arkd does not count a sweep as an update.
+	Vtxos(ctx context.Context, scripts []string, since time.Time) ([]Output, error)
 	// Subscribe follows the scripts; an empty list is allowed and grows through Update.
 	Subscribe(ctx context.Context, scripts []string) (Subscription, error)
 	// VirtualTxs returns the transactions by txid; every txid must be found.

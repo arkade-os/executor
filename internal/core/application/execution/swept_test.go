@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/arkade-os/executor/internal/core/domain/delegation"
 	"github.com/arkade-os/executor/internal/core/ports"
@@ -15,10 +16,13 @@ type vtxosIndexer struct {
 	vtxos   []ports.Output
 	err     error
 	queried []string
+	since   time.Time
 }
 
-func (f *vtxosIndexer) Vtxos(_ context.Context, scripts []string) ([]ports.Output, error) {
-	f.queried = scripts
+func (f *vtxosIndexer) Vtxos(
+	_ context.Context, scripts []string, since time.Time,
+) ([]ports.Output, error) {
+	f.queried, f.since = scripts, since
 	return f.vtxos, f.err
 }
 

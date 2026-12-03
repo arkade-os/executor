@@ -84,7 +84,7 @@ func (d *Daemon) Restart(t *testing.T, opts ...func(*config.Config)) *Daemon {
 	t.Helper()
 	d.stop()
 	d.Arkd.mu.Lock()
-	d.Arkd.SubscriptionSizes, d.Arkd.VtxosChunks = nil, nil
+	d.Arkd.SubscriptionSizes, d.Arkd.VtxosChunks, d.Arkd.VtxosAfter = nil, nil, nil
 	d.Arkd.Submitted, d.Arkd.Finalized = nil, nil
 	d.Arkd.mu.Unlock()
 	d.Chain.ResetCalls()
