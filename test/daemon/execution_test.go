@@ -114,9 +114,11 @@ func TestStartupServesStoredCoinsThenReconciles(t *testing.T) {
 			len(d.Arkd.vtxosChunks()) == 2
 	}, 5*time.Second, 50*time.Millisecond)
 	require.Equal(t, []int{1000, 1}, d.Arkd.vtxosChunks())
+	require.Equal(t, []int64{0, 0}, d.Arkd.vtxosAfter(), "the first reconcile lists every vtxo")
 	require.Equal(t, []int{1000, 1}, d.Arkd.subscriptionSizes())
 	require.Equal(t, 2, d.Arkd.Subscriptions())
 
+	asked := time.Now()
 	d.Arkd.Reconnect()
 	require.Eventually(
 		t, func() bool { return len(d.Arkd.vtxosChunks()) >= 4 }, 5*time.Second,
@@ -124,6 +126,10 @@ func TestStartupServesStoredCoinsThenReconciles(t *testing.T) {
 	)
 	for _, n := range d.Arkd.vtxosChunks() {
 		require.LessOrEqual(t, n, 1000)
+	}
+	for _, after := range d.Arkd.vtxosAfter()[2:] {
+		require.Positive(t, after, "a reconnect lists only what arkd updated lately")
+		require.Less(t, after, asked.UnixMilli())
 	}
 	require.Equal(t, 2, d.Arkd.Subscriptions(), "a reconnect opens no subscription")
 }
