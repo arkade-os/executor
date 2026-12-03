@@ -194,14 +194,20 @@ func canonicalOf(t *testing.T, doc []byte) string {
 
 func fixture(t testing.TB, name string) []byte {
 	t.Helper()
-	doc, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "testdata", name))
-	if errors.Is(err, fs.ErrNotExist) {
-		doc, err = os.ReadFile(
-			filepath.Join("..", "..", "..", "..", "..", "..", "templates", "emulator", name),
-		)
+	defaults := filepath.Join("..", "..", "..", "..", "..", "..", "templates")
+	for _, dir := range []string{
+		filepath.Join("..", "..", "..", "..", "testdata"), filepath.Join(defaults, "emulator"),
+		defaults,
+	} {
+		doc, err := os.ReadFile(filepath.Join(dir, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		require.NoError(t, err)
+		return doc
 	}
-	require.NoError(t, err)
-	return doc
+	require.Fail(t, "no fixture "+name)
+	return nil
 }
 
 func edited(t *testing.T, doc []byte, edit func(map[string]any)) []byte {

@@ -13,10 +13,10 @@ finds the delegation, and the address may be any of its inputs: an active match 
 the newest id. Pay every input. The daemon spends them together once each input has one eligible
 coin. A coin at only some inputs waits.
 
-The templates registered at startup stay `renew` and `board`, plus the standalone emulator's
-`renew`, `board` and `claim` when `EXECUTOR_EMULATOR_URL` is set. An onchain template is
-registered by its document like any other. The daemon watches that template's input addresses and
-arkd or the standalone emulator signs the spend.
+The templates registered at startup are `renew`, `board`, `htlc` and the onchain `htlc_onchain`,
+plus the standalone emulator's `renew`, `board` and `claim` when `EXECUTOR_EMULATOR_URL` is set. An
+onchain template is registered by its document like any other. The daemon watches that template's
+input addresses and arkd or the standalone emulator signs the spend.
 
 ## Driving it with the Go harness
 

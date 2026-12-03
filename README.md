@@ -7,8 +7,9 @@ a delegation on the addresses of its template inputs; every spend is co-signed o
 the template's covenant, by arkd's signer or by a standalone
 [emulator](https://github.com/arkade-os/emulator).
 
-The default templates are registered at startup: `renew`, `board` (non-interactive boarding) and,
-when `EXECUTOR_EMULATOR_URL` is set, `claim` (VHTLC claim stream).
+The default templates are registered at startup: `renew`, `board` (non-interactive boarding), `htlc`
+and `htlc_onchain` (the receiver's claim of an HTLC, virtual or onchain) and, when
+`EXECUTOR_EMULATOR_URL` is set, `claim` (VHTLC claim stream).
 
 ## Emulation
 
@@ -34,7 +35,14 @@ A delegation whose spent leaves name both tweaked keys is refused. The two sets 
 different addresses: a wallet moves to the leaves arkd emulates by registering a delegation of
 the new template and spending its coins to the new address, while its old delegations keep
 renewing as long as `EXECUTOR_EMULATOR_URL` stays set. The `claim` stream ships for the standalone
-emulator only: its leaf is the one of the VHTLC the swap creates.
+emulator only: its leaf is the one of the VHTLC the swap creates. `htlc` and `htlc_onchain` ship for
+arkd only: they spend the `nonInteractiveClaim` leaf of an HTLC locked as a VTXO or as a bitcoin
+output. The receiver registers a delegation with the terms of the HTLC and its preimage sealed to
+the daemon's sealing key and the template id, and the daemon claims the coin to `receiver_program`
+once it is funded, onchain after one confirmation and for a fee of at most `claim_fee_cap_sat`. They
+leave alone a coin arkd would refuse to claim: one below `min_claim_sat` or holding less than
+`min_asset_amount` of the asset, and onchain one below `min_claim_sat` plus `claim_fee_cap_sat` or
+locked with a `min_asset_amount`.
 
 ## Compiler artifacts
 
@@ -42,7 +50,8 @@ An artifact the [Arkade compiler](https://github.com/arkade-os/compiler) writes 
 is: `POST /v1/artifact` takes the JSON `arkadec` produces. The compiler names arkd's signer only,
 so arkd runs the covenants of a compiled contract and a standalone emulator does not. The default
 contracts arkd emulates are compiled from the `.ark` sources in
-[`templates/artifacts/`](templates/artifacts): `make artifacts` compiles them again.
+[`templates/artifacts/`](templates/artifacts): `make artifacts` compiles them again. `htlc.json` has
+no `.ark` next to it: the artifact holds its source.
 
 - `<OPERATOR_EXIT_DELAY>`, the `operatorExitDelay` of a contract, is arkd's unilateral exit delay,
   read from arkd at startup: it is part of the address, like arkd's signer key.
