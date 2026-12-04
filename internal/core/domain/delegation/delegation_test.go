@@ -391,3 +391,46 @@ func artifactDocs() map[string][]byte {
 	}
 	return docs
 }
+
+func TestBoardToGivenTheRenewalProgramIsTheBoardDeposit(t *testing.T) {
+	for name, set := range map[string]struct{ templates, artifacts map[string][]byte }{
+		"arkd":     {templates.Templates, templates.Artifacts},
+		"emulator": {templates.EmulatorTemplates, templates.EmulatorArtifacts},
+	} {
+		t.Run(name, func(t *testing.T) {
+			docs := map[string][]byte{}
+			for _, a := range set.artifacts {
+				parsed, err := artifact.Parse(a)
+				require.NoError(t, err)
+				docs[parsed.ID()] = a
+			}
+			parse := func(file string) *template.Template {
+				tmpl, err := template.Parse(set.templates[file], docs)
+				require.NoError(t, err)
+				return tmpl
+			}
+			p := renewalParams(t)
+			p.Template = parse("renew.json")
+			renewal, err := NewDelegation(p)
+			require.NoError(t, err)
+
+			p.Template = parse("board.json")
+			p.Variables["boarding_exit_delay"] = scriptNum(1<<22 | 2)
+			board, err := NewDelegation(p)
+			require.NoError(t, err)
+
+			p.Template = parse("board_to.json")
+			p.Variables = map[string]string{
+				"owner":               p.Variables["owner"],
+				"boarding_exit_delay": p.Variables["boarding_exit_delay"],
+				"program":             renewal.Inputs[0].Script[4:],
+				"max_fee":             p.Variables["max_fee"],
+			}
+			boardTo, err := NewDelegation(p)
+			require.NoError(t, err)
+			require.Equal(t, board.Inputs[0].Script, boardTo.Inputs[0].Script)
+			require.Equal(t, board.Inputs[0].Address, boardTo.Inputs[0].Address)
+			t.Logf("%s board_to.json id %s", name, p.Template.ID())
+		})
+	}
+}

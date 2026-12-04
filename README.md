@@ -7,9 +7,10 @@ a delegation on the addresses of its template inputs; every spend is co-signed o
 the template's covenant, by arkd's signer or by a standalone
 [emulator](https://github.com/arkade-os/emulator).
 
-The default templates are registered at startup: `renew`, `board` (non-interactive boarding), `htlc`
-and `htlc_onchain` (the receiver's claim of an HTLC, virtual or onchain) and, when
-`EXECUTOR_EMULATOR_URL` is set, `claim` (VHTLC claim stream).
+The default templates are registered at startup: `renew`, `board` (non-interactive boarding),
+`board_to` (the same boarding into a Taproot program the delegation names, so each deposit address
+can pay a different VTXO), `htlc` and `htlc_onchain` (the receiver's claim of an HTLC, virtual or
+onchain) and, when `EXECUTOR_EMULATOR_URL` is set, `claim` (VHTLC claim stream).
 
 ## Emulation
 
