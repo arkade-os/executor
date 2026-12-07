@@ -55,13 +55,16 @@ func TestRegisterArtifactRefused(t *testing.T) {
 		t.Context(), &executorv1.RegisterArtifactRequest{Document: doc},
 	)
 	require.NoError(t, err)
-	other := strings.Replace(doc, `"DelegatedVtxo"`, `"Other"`, 1)
+	other := strings.Replace(doc, `"<exitDelay>"`, `"<renewalWindow>"`, 1)
 	code, body = post(t, d.AdminURL+"/v1/artifact", map[string]string{"document": other})
 	require.Equal(t, http.StatusTooManyRequests, code, string(body))
 	_, err = d.Registry.RegisterArtifact(
 		t.Context(), &executorv1.RegisterArtifactRequest{Document: other},
 	)
 	require.Equal(t, codes.ResourceExhausted, status.Code(err))
+	renamed := strings.Replace(doc, `"DelegatedVtxo"`, `"Renamed"`, 1)
+	code, body = post(t, d.AdminURL+"/v1/artifact", map[string]string{"document": renamed})
+	require.Equal(t, http.StatusConflict, code, string(body))
 	require.Equal(t, 1, tableRows(t, d, "artifacts"))
 
 	code, _ = get(t, d.RestURL+"/v1/artifact/missing")

@@ -23,6 +23,7 @@ type Service struct {
 	limits    Limits
 	mu        sync.Mutex // one write at a time, so caps hold and no change overwrites another
 	parsed    sync.Map   // *template.Template by id; documents are content-addressed, so entries never go stale
+	byCode    map[string]string
 }
 
 func NewService(
@@ -31,26 +32,12 @@ func NewService(
 	return &Service{artifacts: artifacts, templates: templates, limits: limits}
 }
 
+// RegisterArtifact stores document, or returns the stored artifact with its id. It fails with
+// ErrArtifactExists when another stored artifact is the same contract under other names.
 func (s *Service) RegisterArtifact(
 	ctx context.Context, document []byte,
 ) (*registry.Artifact, error) {
-	a, err := registry.NewArtifact(document, s.limits.MaxDocumentBytes)
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	stored, err := s.artifacts.Get(ctx, a.ID)
-	if !errors.Is(err, registry.ErrArtifactNotFound) {
-		return stored, err
-	}
-	if err := s.belowCap(ctx, s.artifacts.Count, s.limits.MaxArtifacts); err != nil {
-		return nil, err
-	}
-	if err := s.artifacts.Add(ctx, a); err != nil {
-		return nil, err
-	}
-	return a, nil
+	return s.registerArtifact(ctx, document, false)
 }
 
 func (s *Service) GetArtifact(ctx context.Context, id string) (*registry.Artifact, error) {
@@ -62,7 +49,13 @@ func (s *Service) ListArtifacts(ctx context.Context) ([]registry.Artifact, error
 }
 
 func (s *Service) DeleteArtifact(ctx context.Context, id string) error {
-	return s.artifacts.Delete(ctx, id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.artifacts.Delete(ctx, id); err != nil {
+		return err
+	}
+	s.byCode = nil
+	return nil
 }
 
 func (s *Service) RegisterTemplate(
@@ -182,8 +175,14 @@ func (s *Service) DeleteTemplate(ctx context.Context, id string) error {
 func (s *Service) RegisterDefaults(
 	ctx context.Context, artifacts, templates map[string][]byte,
 ) error {
+	s.mu.Lock()
+	err := s.indexCodeHashes(ctx)
+	s.mu.Unlock()
+	if err != nil {
+		log.WithError(err).Error("index artifact code hashes")
+	}
 	for name, doc := range artifacts {
-		if _, err := s.RegisterArtifact(ctx, doc); err != nil {
+		if _, err := s.registerArtifact(ctx, doc, true); err != nil {
 			if errors.Is(err, registry.ErrInvalidDocument) {
 				return err
 			}
@@ -197,6 +196,69 @@ func (s *Service) RegisterDefaults(
 			log.WithError(err).Error("register default template " + name)
 		}
 	}
+	return nil
+}
+
+func (s *Service) registerArtifact(
+	ctx context.Context, document []byte, isDefault bool,
+) (*registry.Artifact, error) {
+	a, err := registry.NewArtifact(document, s.limits.MaxDocumentBytes)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, err := s.artifacts.Get(ctx, a.ID)
+	if !errors.Is(err, registry.ErrArtifactNotFound) {
+		return stored, err
+	}
+	code, err := a.CodeHash()
+	if err != nil {
+		return nil, err
+	}
+	if err := s.indexCodeHashes(ctx); err != nil {
+		return nil, err
+	}
+	same, exists := s.byCode[code]
+	if exists && !isDefault {
+		return nil, fmt.Errorf("%w: %s is the same contract", registry.ErrArtifactExists, same)
+	}
+	if err := s.belowCap(ctx, s.artifacts.Count, s.limits.MaxArtifacts); err != nil {
+		return nil, err
+	}
+	if err := s.artifacts.Add(ctx, a); err != nil {
+		return nil, err
+	}
+	if exists {
+		log.Warnf("default artifact %s is the same contract as artifact %s", a.ID, same)
+	} else {
+		s.byCode[code] = a.ID
+	}
+	return a, nil
+}
+
+func (s *Service) indexCodeHashes(ctx context.Context) error {
+	if s.byCode != nil {
+		return nil
+	}
+	listed, err := s.artifacts.List(ctx)
+	if err != nil {
+		return err
+	}
+	byCode := map[string]string{}
+	for _, l := range listed {
+		a, err := s.artifacts.Get(ctx, l.ID)
+		if err != nil {
+			return err
+		}
+		code, err := a.CodeHash()
+		if err != nil {
+			log.WithError(err).Warnf("artifact %s has no code hash", a.ID)
+			continue
+		}
+		byCode[code] = a.ID
+	}
+	s.byCode = byCode
 	return nil
 }
 

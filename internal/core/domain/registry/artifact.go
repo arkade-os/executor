@@ -38,3 +38,17 @@ func NewArtifact(document []byte, maxBytes int) (*Artifact, error) {
 	}
 	return &Artifact{ID: parsed.ID(), Document: document}, nil
 }
+
+// CodeHash is the compiler's name-free codeHash of the document, recomputed: two artifacts that
+// differ only by the names of their contract, functions, inputs, structs or fields share it.
+func (a *Artifact) CodeHash() (string, error) {
+	parsed, err := artifact.ParseVersion(artifact.Version1, a.Document)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrInvalidDocument, err)
+	}
+	hash, err := parsed.CodeHash()
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrInvalidDocument, err)
+	}
+	return hash, nil
+}

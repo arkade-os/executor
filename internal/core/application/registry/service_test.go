@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/arkade-os/executor/internal/core/domain/registry"
 	"github.com/arkade-os/executor/pkg/template"
@@ -89,12 +91,7 @@ func TestRegisterArtifactCapUnderConcurrency(t *testing.T) {
 	errs := make(chan error, workers)
 	for i := range workers {
 		wg.Go(func() {
-			var a map[string]any
-			require.NoError(t, json.Unmarshal(doc, &a))
-			a["contractName"] = fmt.Sprint("C", i) // a distinct contract, so a distinct id
-			distinct, err := json.Marshal(a)
-			require.NoError(t, err)
-			_, err = s.RegisterArtifact(t.Context(), distinct)
+			_, err := s.RegisterArtifact(t.Context(), distinctScript(t, doc, i))
 			errs <- err
 		})
 	}
@@ -122,6 +119,104 @@ func TestRegisterArtifactAgainAtTheCap(t *testing.T) {
 	require.Equal(t, first, again)
 }
 
+func TestRegisterArtifact(t *testing.T) {
+	doc := templates.EmulatorArtifacts["delegated_vtxo.json"]
+	fixtures := []struct {
+		name       string
+		stored     [][]byte
+		registered [][]byte
+		doc        []byte
+		err        error
+	}{
+		{
+			name:   "same contract stored before the service started",
+			stored: [][]byte{doc}, doc: renamedDoc(doc, "holder"), err: registry.ErrArtifactExists,
+		},
+		{
+			name:       "same contract registered through the service",
+			registered: [][]byte{doc}, doc: renamedDoc(doc, "holder"),
+			err: registry.ErrArtifactExists,
+		},
+		{name: "a different script", registered: [][]byte{doc}, doc: distinctScript(t, doc, 0)},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			repo := newArtifactRows(t, f.stored...)
+			s := NewService(repo, nil, Limits{})
+			for _, d := range f.registered {
+				_, err := s.RegisterArtifact(t.Context(), d)
+				require.NoError(t, err)
+			}
+			_, err := s.RegisterArtifact(t.Context(), f.doc)
+			require.ErrorIs(t, err, f.err)
+			if f.err != nil {
+				require.Len(t, repo.rows, len(f.stored)+len(f.registered))
+			}
+		})
+	}
+}
+
+func TestDeleteArtifact(t *testing.T) {
+	doc := templates.EmulatorArtifacts["delegated_vtxo.json"]
+	fixtures := []struct {
+		name    string
+		stored  [][]byte
+		deleted []byte
+		doc     []byte
+		err     error
+	}{
+		{
+			name:   "the same contract registers again",
+			stored: [][]byte{doc}, deleted: doc, doc: renamedDoc(doc, "holder"),
+		},
+		{
+			name:    "another stored copy still refuses it",
+			stored:  [][]byte{renamedDoc(doc, "holder"), doc},
+			deleted: renamedDoc(doc, "holder"), doc: renamedDoc(doc, "keeper"),
+			err: registry.ErrArtifactExists,
+		},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			s := NewService(newArtifactRows(t, f.stored...), nil, Limits{})
+			require.NoError(t, s.RegisterDefaults(t.Context(), nil, nil))
+			deleted, err := registry.NewArtifact(f.deleted, 0)
+			require.NoError(t, err)
+			require.NoError(t, s.DeleteArtifact(t.Context(), deleted.ID))
+			_, err = s.RegisterArtifact(t.Context(), f.doc)
+			require.ErrorIs(t, err, f.err)
+		})
+	}
+}
+
+func TestRegisterDefaults(t *testing.T) {
+	doc := templates.EmulatorArtifacts["delegated_vtxo.json"]
+	fixtures := []struct {
+		name     string
+		stored   [][]byte
+		artifact []byte
+		err      error
+	}{
+		{name: "a default", artifact: doc},
+		{name: "a default whose contract is stored under other names",
+			stored: [][]byte{renamedDoc(doc, "holder")}, artifact: doc},
+		{name: "an invalid default", artifact: []byte("nope"), err: registry.ErrInvalidDocument},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			repo := newArtifactRows(t, f.stored...)
+			s := NewService(repo, nil, Limits{})
+			err := s.RegisterDefaults(t.Context(), map[string][]byte{"vtxo": f.artifact}, nil)
+			require.ErrorIs(t, err, f.err)
+			if f.err == nil {
+				def, err := registry.NewArtifact(f.artifact, 0)
+				require.NoError(t, err)
+				require.Contains(t, repo.rows, def.ID)
+			}
+		})
+	}
+}
+
 // artifactRows is the part of a registry.ArtifactRepository that RegisterArtifact uses.
 type artifactRows struct {
 	registry.ArtifactRepository
@@ -142,6 +237,7 @@ func (r *artifactRows) Get(_ context.Context, id string) (*registry.Artifact, er
 func (r *artifactRows) Add(_ context.Context, a *registry.Artifact) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	a.CreatedAt = time.Unix(int64(len(r.rows)), 0)
 	r.rows[a.ID] = *a
 	return nil
 }
@@ -150,6 +246,21 @@ func (r *artifactRows) Count(context.Context) (int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return int64(len(r.rows)), nil
+}
+
+func (r *artifactRows) List(context.Context) ([]registry.Artifact, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.SortedFunc(maps.Values(r.rows), func(a, b registry.Artifact) int {
+		return b.CreatedAt.Compare(a.CreatedAt)
+	}), nil
+}
+
+func (r *artifactRows) Delete(_ context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.rows, id)
+	return nil
 }
 
 type countingArtifacts struct {
@@ -203,4 +314,30 @@ func newService(t *testing.T) (*Service, *countingArtifacts, *storedTemplate, re
 	require.NoError(t, err)
 	repo := &storedTemplate{t: *tpl}
 	return NewService(artifacts, repo, Limits{}), artifacts, repo, *tpl
+}
+
+func distinctScript(t *testing.T, doc []byte, i int) []byte {
+	t.Helper()
+	var a map[string]any
+	require.NoError(t, json.Unmarshal(doc, &a))
+	leaf := a["functions"].([]any)[0].(map[string]any)["leaves"].([]any)[0].(map[string]any)
+	leaf["asm"] = append(leaf["asm"].([]any), fmt.Sprint(i+1), "OP_DROP")
+	out, err := json.Marshal(a)
+	require.NoError(t, err)
+	return out
+}
+
+func newArtifactRows(t *testing.T, docs ...[]byte) *artifactRows {
+	t.Helper()
+	repo := &artifactRows{rows: map[string]registry.Artifact{}}
+	for _, doc := range docs {
+		a, err := registry.NewArtifact(doc, 0)
+		require.NoError(t, err)
+		require.NoError(t, repo.Add(t.Context(), a))
+	}
+	return repo
+}
+
+func renamedDoc(doc []byte, owner string) []byte {
+	return bytes.ReplaceAll(doc, []byte("owner"), []byte(owner))
 }

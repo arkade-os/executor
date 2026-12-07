@@ -6,6 +6,7 @@ var (
 	ErrInvalidDocument  = errors.New("invalid document")
 	ErrArtifactNotFound = errors.New("artifact not found")
 	ErrArtifactInUse    = errors.New("artifact in use")
+	ErrArtifactExists   = errors.New("artifact registered under other names")
 	ErrCapReached       = errors.New("cap reached")
 	ErrTemplateNotFound = errors.New("template not found")
 	ErrTemplateInUse    = errors.New("template in use")

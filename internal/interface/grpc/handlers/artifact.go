@@ -75,6 +75,8 @@ func toStatus(err error) error {
 		errors.Is(err, delegation.ErrBlocked), errors.Is(err, delegation.ErrNotActive),
 		errors.Is(err, delegation.ErrNotCancelled), errors.Is(err, delegation.ErrNotStream):
 		return status.Error(codes.FailedPrecondition, err.Error())
+	case errors.Is(err, registry.ErrArtifactExists):
+		return status.Error(codes.AlreadyExists, err.Error())
 	case errors.Is(err, registry.ErrCapReached), errors.Is(err, delegation.ErrCapReached):
 		return status.Error(codes.ResourceExhausted, err.Error())
 	case errors.Is(err, registry.ErrArtifactNotFound), errors.Is(err, registry.ErrTemplateNotFound),

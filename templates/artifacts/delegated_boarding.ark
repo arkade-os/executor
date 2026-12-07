@@ -1,4 +1,4 @@
-pragma arkade ^0.1.1;
+pragma arkade ^0.2.0;
 
 contract DelegatedBoarding(
   pubkey owner,

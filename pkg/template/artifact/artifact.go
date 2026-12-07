@@ -32,11 +32,17 @@ type Artifact struct {
 	id         string
 	canonical  []byte
 	definition Definition
+	contracts  map[string]string
 }
 
 func (a *Artifact) Version() string   { return a.version }
 func (a *Artifact) ID() string        { return a.id }
 func (a *Artifact) Canonical() []byte { return bytes.Clone(a.canonical) }
+
+// CodeHash recomputes the compiler's name-free codeHash, ignoring the document's own codeHash
+// field: two artifacts share it when they differ only by names. It fails with ErrInvalid when the
+// artifact cannot be renamed one-to-one.
+func (a *Artifact) CodeHash() (string, error) { return v1.CodeHash(a.definition, a.contracts) }
 
 func (a *Artifact) Definition() Definition {
 	d := a.definition
@@ -84,6 +90,7 @@ func ParseVersion(version string, raw []byte) (*Artifact, error) {
 	}
 	return &Artifact{
 		version: version, id: a.ID, canonical: canonical, definition: a.Definition,
+		contracts: a.Contracts,
 	}, nil
 }
 
