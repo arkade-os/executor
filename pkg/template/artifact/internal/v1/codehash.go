@@ -13,8 +13,6 @@ import (
 	"github.com/arkade-os/executor/pkg/template/internal/asm"
 )
 
-// hashedDefinition serializes as the compiler's ContractJson: same field order, same omitted
-// fields.
 type hashedDefinition struct {
 	FormatVersion     int        `json:"formatVersion"`
 	ContractName      string     `json:"contractName"`
@@ -43,12 +41,8 @@ var (
 	}
 )
 
-// CodeHash is the compiler's name-free codeHash of d: the SHA-256 of a copy of d whose identifiers
-// are renamed by position, in which each child contract is named by its codeHash in contracts. It
-// follows https://github.com/arkade-os/compiler/blob/v0.2.0/docs/artifact.md#verifying-artifacts,
-// extended to the placeholders the compiler no longer emits: a former key name hashes as the key
-// it stands for and `<EMULATOR_KEY:f>` keeps its key. It fails on a definition whose renaming
-// would not be one-to-one.
+// CodeHash is the compiler's name-free codeHash of d, each child contract pinned in contracts:
+// https://github.com/arkade-os/compiler/blob/v0.2.0/docs/artifact.md#verifying-artifacts
 func CodeHash(d Definition, contracts map[string]string) (string, error) {
 	if err := d.checkHashedNames(); err != nil {
 		return "", err
@@ -97,9 +91,6 @@ func (d *Definition) checkHashedNames() error {
 	return nil
 }
 
-// usedStructs follows the compiler, which names a struct by its position in this list: the structs
-// the constructor, covenant inputs and witness items use, each after the structs its fields use,
-// in order of first use.
 func (d *Definition) usedStructs() []Struct {
 	var used []Struct
 	var visit func(typ string)
