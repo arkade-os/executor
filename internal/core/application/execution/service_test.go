@@ -264,9 +264,9 @@ func TestReconcileAll(t *testing.T) {
 		err                   error
 		answered              bool
 	}{
-		{name: "every vtxo until arkd answered one", answered: true},
+		{name: "every vtxo before arkd answers one", answered: true},
 		{
-			name:           "then those updated since it began, less the overlap",
+			name:           "those updated since the last answer, less the overlap",
 			reconciledAsOf: began, since: began.Add(-reconcileOverlap), answered: true,
 		},
 		{name: "arkd does not answer", err: errors.New("down")},
@@ -279,17 +279,21 @@ func TestReconcileAll(t *testing.T) {
 				events: make(chan any, 2), reconciledAsOf: f.reconciledAsOf,
 			}
 
+			before := time.Now()
 			s.reconcileAll()
 			s.wg.Wait()
+			close(s.events)
 			require.True(t, s.reconciling)
 			require.Equal(t, []string{"aa"}, indexer.queried)
 			require.Equal(t, f.since, indexer.since)
-			done, ok := (<-s.events).(reconcileDone)
-			if !ok {
-				done = (<-s.events).(reconcileDone)
+			var last any
+			for ev := range s.events {
+				last = ev
 			}
+			done, ok := last.(reconcileDone)
+			require.True(t, ok)
 			require.Equal(t, f.answered, done.answered)
-			require.False(t, done.began.IsZero())
+			require.WithinRange(t, done.began, before, time.Now())
 		})
 	}
 }
