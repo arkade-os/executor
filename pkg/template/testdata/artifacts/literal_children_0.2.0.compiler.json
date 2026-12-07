@@ -1,0 +1,314 @@
+{
+  "formatVersion": 1,
+  "contractName": "Parent",
+  "structs": [
+    {
+      "name": "Limits",
+      "fields": [
+        {
+          "name": "maximum",
+          "type": "int"
+        },
+        {
+          "name": "minimum",
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "name": "Policy",
+      "fields": [
+        {
+          "name": "limits",
+          "type": "Limits"
+        },
+        {
+          "name": "admin",
+          "type": "pubkey"
+        }
+      ]
+    }
+  ],
+  "constructorInputs": [
+    {
+      "name": "owner",
+      "type": "pubkey"
+    },
+    {
+      "name": "policy",
+      "type": "Policy"
+    },
+    {
+      "name": "guards",
+      "type": "pubkey[2]"
+    },
+    {
+      "name": "count",
+      "type": "int"
+    },
+    {
+      "name": "op",
+      "type": "Outpoint"
+    }
+  ],
+  "functions": [
+    {
+      "name": "a",
+      "arkade": {
+        "inputs": [],
+        "asm": [
+          "0",
+          "OP_INSPECTOUTPUTSCRIPTPUBKEY",
+          "OP_SWAP",
+          "<CONTRACT:Empty()>",
+          "OP_1",
+          "OP_SWAP",
+          "OP_ROT",
+          "OP_EQUALVERIFY",
+          "OP_NUMEQUALVERIFY",
+          "OP_1"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "t1",
+          "witness": [
+            {
+              "name": "ownerSig",
+              "type": "signature",
+              "encoding": "schnorr-64"
+            },
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<TWEAK:owner:a>",
+            "OP_CHECKSIGVERIFY",
+            "<OPERATOR_KEY>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "b",
+      "arkade": {
+        "inputs": [],
+        "asm": [
+          "0",
+          "OP_INSPECTOUTPUTSCRIPTPUBKEY",
+          "OP_SWAP",
+          "<CONTRACT:Child(<owner>,5)>",
+          "OP_1",
+          "OP_SWAP",
+          "OP_ROT",
+          "OP_EQUALVERIFY",
+          "OP_NUMEQUALVERIFY",
+          "OP_1"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "t2",
+          "witness": [
+            {
+              "name": "ownerSig",
+              "type": "signature",
+              "encoding": "schnorr-64"
+            },
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<guards.0>",
+            "OP_CHECKSIGVERIFY",
+            "<OPERATOR_KEY:b>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "c",
+      "arkade": {
+        "inputs": [],
+        "asm": [
+          "0",
+          "OP_INSPECTOUTPUTSCRIPTPUBKEY",
+          "OP_SWAP",
+          "<CONTRACT:Child(<owner>,100)>",
+          "OP_1",
+          "OP_SWAP",
+          "OP_ROT",
+          "OP_EQUALVERIFY",
+          "OP_NUMEQUALVERIFY",
+          "OP_1"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "c",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:c>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "d",
+      "arkade": {
+        "inputs": [],
+        "asm": [
+          "0",
+          "OP_INSPECTOUTPUTSCRIPTPUBKEY",
+          "OP_SWAP",
+          "<CONTRACT:Child(<owner>,<count>)>",
+          "OP_1",
+          "OP_SWAP",
+          "OP_ROT",
+          "OP_EQUALVERIFY",
+          "OP_NUMEQUALVERIFY",
+          "OP_1"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "d",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:d>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "e",
+      "arkade": {
+        "inputs": [],
+        "asm": [
+          "0",
+          "OP_INSPECTOUTPUTSCRIPTPUBKEY",
+          "OP_SWAP",
+          "<CONTRACT:Wide(<policy.limits.maximum>,<policy.limits.minimum>,<policy.admin>,<guards.0>,<guards.1>,0xabcd,true)>",
+          "OP_1",
+          "OP_SWAP",
+          "OP_ROT",
+          "OP_EQUALVERIFY",
+          "OP_NUMEQUALVERIFY",
+          "OP_1"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "e",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:e>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "f",
+      "arkade": {
+        "inputs": [
+          {
+            "name": "q",
+            "type": "Policy"
+          },
+          {
+            "name": "xs",
+            "type": "int[2]"
+          }
+        ],
+        "asm": [
+          "OP_3",
+          "OP_PICK",
+          "OP_GREATERTHAN",
+          "OP_VERIFY",
+          "<op.vout>",
+          "1",
+          "OP_NUMEQUALVERIFY",
+          "OP_2DROP",
+          "OP_2DROP",
+          "OP_1"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "f",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:f>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    }
+  ],
+  "contracts": {
+    "Child": "sha256:e66b77c8034991d0993c66d8bd43f10271068da8ca7b5ab4c073c70513111fbb",
+    "Empty": "sha256:8cbe5319bedd7a14477ace6f7da2b323ed1c3f33f6bca86d3044c3b1f3eb0793",
+    "Wide": "sha256:3281f1c99228ecf2024e22316c60bf22002614c2874f9c0016ae853010603729"
+  },
+  "codeHash": "sha256:57ccc1b9845563b46e52828efe42ac7806e677690ed944f8f535775c4c45d5b3",
+  "source": {
+    "entry": "parent.ark",
+    "files": {
+      "child.ark": "pragma arkade ^0.2.0;\n\ncontract Child(pubkey user, int n) {\n  function spend(signature userSig) {\n    require(checkSig(userSig, user));\n    require(n > 0);\n  }\n}\n",
+      "empty.ark": "pragma arkade ^0.2.0;\n\ncontract Empty() {\n  function spend(signature s, pubkey k) {\n    require(checkSig(s, k));\n  }\n}\n",
+      "parent.ark": "pragma arkade ^0.2.0;\n\nimport \"./types.ark\";\nimport \"./empty.ark\";\nimport \"./child.ark\";\nimport \"./wide.ark\";\n\ncontract Parent(pubkey owner, Policy policy, pubkey[2] guards, int count, Outpoint op) {\n  function a() {\n    require(tx.outputs[0].script == new Empty());\n  }\n  function b() {\n    require(tx.outputs[0].script == new Child(owner, 5));\n  }\n  function c() {\n    require(tx.outputs[0].script == new Child(owner, 100));\n  }\n  function d() {\n    require(tx.outputs[0].script == new Child(owner, count));\n  }\n  function e() {\n    require(tx.outputs[0].script == new Wide(policy, guards, 0xABCD, true));\n  }\n  function f(Policy q, int[2] xs) {\n    require(q.limits.maximum > xs[0]);\n    require(op.vout == 1);\n  }\n  function t1(signature ownerSig, signature operatorSig) tapscript {\n    require(checkMultisig([tweak(owner, a), operator], [ownerSig, operatorSig]));\n  }\n  function t2(signature ownerSig, signature operatorSig) tapscript {\n    require(checkMultisig([guards[0], tweak(operator, b)], [ownerSig, operatorSig]));\n  }\n}\n",
+      "types.ark": "pragma arkade ^0.2.0;\n\nstruct Limits { int maximum; int minimum; }\nstruct Policy { Limits limits; pubkey admin; }\n",
+      "wide.ark": "pragma arkade ^0.2.0;\n\nimport \"./types.ark\";\n\ncontract Wide(Policy p, pubkey[2] keys, bytes data, bool flag) {\n  function spend(signature userSig) {\n    require(checkSig(userSig, p.admin));\n    require(checkSig(userSig, keys[1]));\n    require(p.limits.maximum > 0);\n    require(flag);\n    require(data == 0xabcd);\n  }\n}\n"
+    }
+  },
+  "compiler": {
+    "name": "arkadec",
+    "version": "0.2.0",
+    "options": {
+      "optimize": true
+    }
+  },
+  "updatedAt": "2026-12-07T14:45:17.646910+00:00",
+  "fingerprint": "sha256:5645b6455205477bd4f68c26f670877bc2237c6f16f5149a84aac342d94f8fa5"
+}

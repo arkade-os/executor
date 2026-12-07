@@ -1,0 +1,102 @@
+{
+  "formatVersion": 1,
+  "contractName": "Parent2",
+  "constructorInputs": [
+    {
+      "name": "owner",
+      "type": "pubkey"
+    }
+  ],
+  "functions": [
+    {
+      "name": "a",
+      "arkade": {
+        "inputs": [],
+        "asm": [
+          "0",
+          "OP_INSPECTOUTPUTSCRIPTPUBKEY",
+          "OP_SWAP",
+          "<CONTRACT:Wide2(0xab,false,5,1000,0x00000000000000000000000000000000000000000000000000000000000000ff,0x7265676973746572)>",
+          "OP_1",
+          "OP_SWAP",
+          "OP_ROT",
+          "OP_EQUALVERIFY",
+          "OP_NUMEQUALVERIFY",
+          "OP_1"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "a",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:a>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "b",
+      "arkade": {
+        "inputs": [],
+        "asm": [
+          "0",
+          "OP_INSPECTOUTPUTSCRIPTPUBKEY",
+          "OP_SWAP",
+          "<CONTRACT:Wide2(0x00,true,0,16,0x0000000000000000000000000000000000000000000000000000000000000000,0x)>",
+          "OP_1",
+          "OP_SWAP",
+          "OP_ROT",
+          "OP_EQUALVERIFY",
+          "OP_NUMEQUALVERIFY",
+          "OP_1"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "b",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:b>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    }
+  ],
+  "contracts": {
+    "Wide2": "sha256:4697c64ceb2dc09211a1975b5f7938f3cdc295f83d03521fe6024ebb59ae2c98"
+  },
+  "codeHash": "sha256:aa1118c760f5d4d7f84ca81846032c45bc8b9a3229762de3553de8eebdc8ff4f",
+  "source": {
+    "entry": "parent2.ark",
+    "files": {
+      "parent2.ark": "pragma arkade ^0.2.0;\n\nimport \"./wide2.ark\";\n\ncontract Parent2(pubkey owner) {\n  function a() {\n    require(tx.outputs[0].script == new Wide2(0xAB, false, 5, 1_000, 0x00000000000000000000000000000000000000000000000000000000000000FF, \"register\"));\n  }\n  function b() {\n    require(tx.outputs[0].script == new Wide2(0x00, true, 0, 16, 0x0000000000000000000000000000000000000000000000000000000000000000, \"\"));\n  }\n}\n",
+      "wide2.ark": "pragma arkade ^0.2.0;\n\ncontract Wide2(bytes data, bool flag, int n, int m, bytes32 h, bytes s) {\n  function spend(signature userSig, pubkey k) {\n    require(checkSig(userSig, k));\n    require(flag);\n    require(data == 0xabcd);\n    require(n > m);\n    require(sha256(s) == h);\n  }\n}\n"
+    }
+  },
+  "compiler": {
+    "name": "arkadec",
+    "version": "0.2.0",
+    "options": {
+      "optimize": true
+    }
+  },
+  "updatedAt": "2026-12-07T14:45:31.248992+00:00",
+  "fingerprint": "sha256:8b4e607e71259badbcdba8e7c00a9972aac24764610879bb13481efb28a5af5b"
+}

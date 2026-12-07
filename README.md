@@ -50,8 +50,8 @@ An artifact the [Arkade compiler](https://github.com/arkade-os/compiler) writes 
 is: `POST /v1/artifact` takes the JSON `arkadec` produces. The compiler names arkd's signer only,
 so arkd runs the covenants of a compiled contract and a standalone emulator does not. The default
 contracts arkd emulates are compiled from the `.ark` sources in
-[`templates/artifacts/`](templates/artifacts): `make artifacts` compiles them again. `htlc.json` has
-no `.ark` next to it: the artifact holds its source.
+[`templates/artifacts/`](templates/artifacts): `make artifacts` compiles them again with
+`arkadec` 0.2.
 
 - `<OPERATOR_EXIT_DELAY>`, the `operatorExitDelay` of a contract, is arkd's unilateral exit delay,
   read from arkd at startup: it is part of the address, like arkd's signer key.
@@ -81,6 +81,13 @@ cosigner and sealing keys.
 
 Artifacts and templates are registered on the admin port (`POST /v1/artifact`,
 `POST /v1/template`). The public port only reads them, unless `EXECUTOR_PUBLIC_REGISTRY` is `true`.
+An artifact that differs from a registered one only by names, those of its contract, functions,
+inputs, structs or fields, is refused with `ALREADY_EXISTS` (HTTP 409) and the stored artifact's
+id: the compiler's `codeHash`, which the daemon recomputes, does not cover names. So whoever
+registers a contract first chooses its names; with a public registry, anyone can. To compute it,
+a new artifact names no constructor input after a key (`OPERATOR_KEY`, `SERVER_KEY`...) and pins
+every contract a `<CONTRACT:Name(...)>` instantiates in `contracts`, as `arkadec` writes it.
+
 On both ports, a REST request other than `GET` or `DELETE` carries
 `Content-Type: application/json`.
 

@@ -16,37 +16,42 @@ import (
 )
 
 // Field is a named, typed value: a constructor input, a struct field or a covenant input.
-type Field struct{ Name, Type string }
+type Field struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
 
 type Struct struct {
-	Name   string
-	Fields []Field
+	Name   string  `json:"name"`
+	Fields []Field `json:"fields"`
 }
 
 // WitnessItem is a stack item a leaf's spender provides; Injected signatures are added by someone
 // else.
 type WitnessItem struct {
-	Name, Type, Encoding string
-	Injected             bool
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Encoding string `json:"encoding"`
+	Injected bool   `json:"injected,omitempty"`
 }
 
 type Leaf struct {
-	Name    string
-	Asm     []string
-	Witness []WitnessItem
+	Name    string        `json:"name"`
+	Witness []WitnessItem `json:"witness"`
+	Asm     []string      `json:"asm"`
 }
 
 // Covenant is the emulator script a function runs, with its inputs in declaration order.
 type Covenant struct {
-	Inputs []Field
-	Asm    []string
+	Inputs []Field  `json:"inputs"`
+	Asm    []string `json:"asm"`
 }
 
 // Function is a spending path of a contract: its tapscript leaves and, optionally, a covenant.
 type Function struct {
-	Name   string
-	Arkade *Covenant // nil for a plain tapscript path
-	Leaves []Leaf
+	Name   string    `json:"name"`
+	Arkade *Covenant `json:"arkade,omitempty"` // nil for a plain tapscript path
+	Leaves []Leaf    `json:"leaves"`
 }
 
 // Definition is a contract as a compiler emits it, without metadata.
@@ -61,6 +66,7 @@ type Definition struct {
 type Artifact struct {
 	ID         string
 	Definition Definition
+	Contracts  map[string]string
 }
 
 const (
@@ -97,6 +103,7 @@ func Parse(doc []byte) (*Artifact, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: not an object", failure.ErrInvalidArtifact)
 	}
+	contracts := pins(m["contracts"])
 	for _, k := range metadata {
 		delete(m, k)
 	}
@@ -109,7 +116,7 @@ func Parse(doc []byte) (*Artifact, error) {
 		return nil, fmt.Errorf("%w: %v", failure.ErrInvalidArtifact, err)
 	}
 	id := sha256.Sum256(b)
-	return &Artifact{ID: hex.EncodeToString(id[:]), Definition: *d}, nil
+	return &Artifact{ID: hex.EncodeToString(id[:]), Definition: *d, Contracts: contracts}, nil
 }
 
 // ParseDefinition parses a decoded definition object.
@@ -589,6 +596,17 @@ func name(v any, what string) (string, error) {
 		return "", invalid("%s must be a non-empty string", what)
 	}
 	return s, nil
+}
+
+func pins(v any) map[string]string {
+	m, _ := v.(map[string]any)
+	out := map[string]string{}
+	for name, pin := range m {
+		if s, ok := pin.(string); ok {
+			out[name] = s
+		}
+	}
+	return out
 }
 
 func strs(v any, what string) ([]string, error) {

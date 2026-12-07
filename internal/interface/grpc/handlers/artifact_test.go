@@ -47,9 +47,12 @@ func TestRegisterArtifactErrors(t *testing.T) {
 		t.Context(), &executorv1.RegisterArtifactRequest{Document: testDocument(t)},
 	)
 	require.NoError(t, err)
-	other := strings.Replace(testDocument(t), `"DelegatedVtxo"`, `"Other"`, 1)
+	other := strings.Replace(testDocument(t), `"<exitDelay>"`, `"<renewalWindow>"`, 1)
 	_, err = h.RegisterArtifact(t.Context(), &executorv1.RegisterArtifactRequest{Document: other})
 	require.Equal(t, codes.ResourceExhausted, status.Code(err))
+	renamed := strings.Replace(testDocument(t), `"DelegatedVtxo"`, `"Renamed"`, 1)
+	_, err = h.RegisterArtifact(t.Context(), &executorv1.RegisterArtifactRequest{Document: renamed})
+	require.Equal(t, codes.AlreadyExists, status.Code(err))
 }
 
 func TestGetArtifactErrors(t *testing.T) {
