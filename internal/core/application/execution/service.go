@@ -31,6 +31,8 @@ const (
 	pageSize    = 1000
 	stopMargin  = 10 * time.Second // on top of a session's duration, what Stop waits for the batch in flight
 	maxListings = 8
+	// arkd stamps a vtxo's update with its own clock, read when the write began.
+	reconcileOverlap = 10 * time.Minute
 )
 
 var (
@@ -95,6 +97,7 @@ type Service struct {
 	templateFailures                  uint64 // failures charged to a template
 
 	reconciling, reconcileAgain bool // a reconnect during a full reconcile queues one more
+	reconciledAsOf              time.Time
 }
 
 // pending is an attempt the loop follows until it lands or fails.
@@ -107,10 +110,15 @@ type pending struct {
 
 type reconnected struct{}
 
-type reconcileDone struct{}
+type reconcileDone struct {
+	began    time.Time
+	answered bool
+}
 
-// reconciled is what arkd reports at scripts, empty lists included.
-type reconciled map[string][]ports.Output
+type reconciled struct {
+	vtxos    map[string][]ports.Output
+	complete bool
+}
 
 // unspents is what the chain lists at a script whose status hash became status.
 type unspents struct {
@@ -232,8 +240,7 @@ func (s *Service) Start(ctx context.Context) error {
 	s.delegations.OnChange(func(d delegation.Delegation) { s.send(d) })
 	s.wg.Go(s.forward)
 	s.wg.Go(func() { s.batch.run(events, stopEvents) })
-	s.reconciling = true
-	s.wg.Go(func() { s.reconcile(scripts, reconcileDone{}) })
+	s.reconcileAll()
 	s.timer = time.NewTimer(time.Hour)
 	s.timer.Stop()
 	go s.run()
@@ -316,16 +323,21 @@ func (s *Service) handle(ev any, now time.Time) {
 	case reconcileDone:
 		log.Info("reconcile done")
 		s.reconciling = false
+		if ev.answered {
+			s.reconciledAsOf = ev.began
+		}
 		if s.reconcileAgain {
 			s.reconcileAgain = false
 			s.reconcileAll()
 		}
 	case reconciled:
 		s.update(
-			slices.Collect(maps.Keys(ev)),
+			slices.Collect(maps.Keys(ev.vtxos)),
 			now,
 			func(w delegation.Watched) []delegation.Coin {
-				return syncVtxos(w, ev[w.Script], true, s.ownerOf(w, now, delegation.Attempt{}))
+				return syncVtxos(
+					w, ev.vtxos[w.Script], ev.complete, s.ownerOf(w, now, delegation.Attempt{}),
+				)
 			},
 		)
 	case delegation.Delegation:
@@ -796,7 +808,7 @@ func (s *Service) follow(d delegation.Delegation, now time.Time) {
 		}
 	}
 	if len(arkAdd) > 0 {
-		s.wg.Go(func() { s.reconcile(arkAdd, nil) })
+		s.wg.Go(func() { s.reconcile(arkAdd, time.Time{}) })
 	}
 	if len(chainAdd)+len(chainRemove) > 0 {
 		if err := s.chainSub.Update(
@@ -977,45 +989,52 @@ func (s *Service) reconcileOnchain(ev unspents, now time.Time) {
 
 func (s *Service) reconcileAll() {
 	s.reconciling = true
-	s.wg.Go(func() { s.reconcile(nil, reconcileDone{}) })
+	var since time.Time
+	if !s.reconciledAsOf.IsZero() {
+		since = s.reconciledAsOf.Add(-reconcileOverlap)
+	}
+	s.wg.Go(func() {
+		began := time.Now()
+		s.send(reconcileDone{began: began, answered: s.reconcile(nil, since)})
+	})
 }
 
-// reconcile asks arkd for the vtxos at scripts, every offchain one when nil, in chunks and feeds
-// them back to the loop, then sends done when it is not nil.
-func (s *Service) reconcile(scripts []string, done any) {
-	if done != nil {
-		defer s.send(done)
-	}
+func (s *Service) reconcile(scripts []string, since time.Time) bool {
 	if scripts == nil {
 		var err error
 		if scripts, err = s.coins.Scripts(s.ctx, false); err != nil {
 			if s.ctx.Err() == nil {
 				log.WithError(err).Error("list scripts to reconcile")
 			}
-			return
+			return false
 		}
 	}
 	vtxos := 0
 	for start := 0; start < len(scripts); start += ports.MaxScripts {
 		chunk := scripts[start:min(start+ports.MaxScripts, len(scripts))]
-		found, err := s.indexer.Vtxos(s.ctx, chunk)
+		found, err := s.indexer.Vtxos(s.ctx, chunk, since)
 		if err != nil {
 			if s.ctx.Err() == nil {
 				log.WithError(err).Error("reconcile coins")
 			}
-			return
+			return false
 		}
-		result := make(reconciled, len(chunk))
-		for _, script := range chunk {
-			result[script] = nil
+		result := reconciled{vtxos: map[string][]ports.Output{}, complete: since.IsZero()}
+		if result.complete {
+			for _, script := range chunk {
+				result.vtxos[script] = nil
+			}
 		}
 		for _, v := range found {
-			result[v.Script] = append(result[v.Script], v)
+			result.vtxos[v.Script] = append(result.vtxos[v.Script], v)
 		}
 		vtxos += len(found)
-		s.send(result)
+		if len(result.vtxos) > 0 {
+			s.send(result)
+		}
 	}
 	log.WithFields(log.Fields{"scripts": len(scripts), "vtxos": vtxos}).Info("coins reconciled")
+	return true
 }
 
 func (s *Service) forward() {

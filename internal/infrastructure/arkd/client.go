@@ -173,12 +173,17 @@ func (c *Client) CosignOnchainTx(ctx context.Context, tx string) (string, error)
 	return resp.GetTxid(), nil
 }
 
-func (w *Indexer) Vtxos(ctx context.Context, scripts []string) ([]ports.Output, error) {
+func (w *Indexer) Vtxos(
+	ctx context.Context, scripts []string, since time.Time,
+) ([]ports.Output, error) {
 	var out []ports.Output
 	for start := 0; start < len(scripts); start += ports.MaxScripts {
 		chunk := scripts[start:min(start+ports.MaxScripts, len(scripts))]
 		for page := int32(0); ; {
 			opts := []clientlib.GetVtxosOption{clientlib.WithScripts(chunk)}
+			if !since.IsZero() {
+				opts = append(opts, clientlib.WithTimeRange(0, since.UnixMilli()))
+			}
 			if page > 0 {
 				opts = append(opts, clientlib.WithVtxosPage(&clientlib.PageRequest{Index: page}))
 			}

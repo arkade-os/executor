@@ -159,7 +159,7 @@ func (s *Service) swept(ctx context.Context, coins []delegation.Coin) ([]bool, e
 	if len(scripts) == 0 {
 		return swept, nil
 	}
-	vtxos, err := s.indexer.Vtxos(ctx, scripts)
+	vtxos, err := s.indexer.Vtxos(ctx, scripts, time.Time{})
 	if err != nil {
 		return nil, fmt.Errorf("vtxos: %w", err)
 	}

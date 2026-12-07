@@ -44,6 +44,7 @@ type ark struct {
 	vtxosDelay        time.Duration
 	SubscriptionSizes []int
 	VtxosChunks       []int
+	VtxosAfter        []int64
 
 	Submitted    []string
 	Finalized    []string
@@ -273,6 +274,7 @@ func (a *ark) GetVtxos(
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.VtxosChunks = append(a.VtxosChunks, len(o.Scripts))
+	a.VtxosAfter = append(a.VtxosAfter, o.After)
 	resp := &clientlib.VtxosResponse{}
 	asked := make(map[string]struct{}, len(o.Scripts))
 	for _, script := range o.Scripts {
@@ -577,6 +579,12 @@ func (a *ark) vtxosChunks() []int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return slices.Clone(a.VtxosChunks)
+}
+
+func (a *ark) vtxosAfter() []int64 {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.VtxosAfter)
 }
 
 func (a *ark) subscriptionSizes() []int {
