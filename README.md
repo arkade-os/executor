@@ -27,7 +27,8 @@ arkd's signer runs the covenant of every spend and cosigns it, with the key the 
   key as a deprecated key and signs the leaves naming it, which name `<OPERATOR_KEY>` next to it
   when virtual or proof, as the contracts in [`templates/emulator/`](templates/emulator) do. The
   daemon no longer registers those templates at startup: an instance that registered them keeps
-  them and their delegations, and nothing new is built on that key without its `addresses`.
+  them and their delegations, and nothing new is built on that key: a new delegation is always
+  built on arkd's current signer key.
 
 A delegation whose spent leaves name both tweaked keys is refused. The two sets of contracts have
 different addresses: a wallet moves to the leaves naming arkd's own key by registering a delegation

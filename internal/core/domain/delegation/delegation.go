@@ -8,8 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"slices"
-	"strings"
 	"time"
 
 	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
@@ -112,11 +110,8 @@ type DelegationParams struct {
 	Now               time.Time
 	MinExpiry         time.Duration // zero only refuses the past
 	Signers           Signers
-	// Addresses are the address of each input as the client derived it, which name the signer
-	// keys its contract is built on; none asks for arkd's current signer key.
-	Addresses []string
-	Decrypt   func([]byte) ([]byte, error) // nil without a sealing key
-	Network   arklib.Network
+	Decrypt           func([]byte) ([]byte, error) // nil without a sealing key
+	Network           arklib.Network
 }
 
 func NewDelegation(p DelegationParams) (*Delegation, error) {
@@ -135,33 +130,12 @@ func NewDelegation(p DelegationParams) (*Delegation, error) {
 			"%w: expires_at must be at least %s ahead", ErrInvalidArgs, p.MinExpiry,
 		)
 	}
-	if len(p.Addresses) == 0 {
-		if p.Template.NamesEmulatorKey() {
-			return nil, fmt.Errorf(
-				"%w: the template names the key of the retired emulator, give the addresses of "+
-					"its inputs", ErrInvalidArgs,
-			)
-		}
-		current := []template.Keys{p.Signers.Current()}
-		return p.resolve(0, current, func(*Delegation) error { return nil })
-	}
-	if len(p.Addresses) != len(p.Template.Inputs()) {
+	if p.Template.NamesEmulatorKey() {
 		return nil, fmt.Errorf(
-			"%w: %d addresses for %d inputs", ErrInvalidArgs, len(p.Addresses),
-			len(p.Template.Inputs()),
+			"%w: the template names the key of the retired emulator", ErrInvalidArgs,
 		)
 	}
-	candidates := p.Signers.Candidates(p.Template.NamesEmulatorKey())
-	return p.resolve(0, candidates, func(d *Delegation) error {
-		derived := d.Addresses()
-		if !slices.EqualFunc(derived, p.Addresses, strings.EqualFold) {
-			return fmt.Errorf(
-				"%w: no signer key of arkd derives the addresses, its current one derives %s",
-				ErrInvalidArgs, strings.Join(derived, ", "),
-			)
-		}
-		return nil
-	})
+	return p.build(0, p.Signers.Current())
 }
 
 func (d *Delegation) Cancel() error {
@@ -178,14 +152,6 @@ func (d *Delegation) Resume() error {
 	}
 	d.Status = StatusActive
 	return nil
-}
-
-func (d Delegation) Addresses() []string {
-	out := make([]string, len(d.Inputs))
-	for i, in := range d.Inputs {
-		out[i] = in.Address
-	}
-	return out
 }
 
 func (d Delegation) Scripts() []string {

@@ -53,8 +53,9 @@ skills/verify-executor/scripts/verify.sh daemon \
 
 Read `test/daemon/signer_test.go`. A delegation registered before arkd's signer rotated its key
 must keep renewing and be found again by its address. So must a contract built on the key of the
-retired standalone emulator, which arkd's signer holds as a deprecated key: it registers with its
-addresses only. Past the cutoff of its key a delegation must record no attempt and leave its
+retired standalone emulator, which arkd's signer holds as a deprecated key. A new registration is
+always built on arkd's current signer key and refused for a template naming the emulator key, so
+the tests seed the delegations an instance stored before the rotation. Past the cutoff of its key a delegation must record no attempt and leave its
 template's failures untouched. The stand-in checks no signature in a batch:
 `TestArkdRenewsTheContractsOfTheRetiredEmulator` in `test/e2e/signer_test.go` proves arkd signs
 with the deprecated key the Compose stack gives its signer.

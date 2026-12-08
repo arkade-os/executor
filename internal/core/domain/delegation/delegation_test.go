@@ -268,114 +268,48 @@ func TestEveryArkNetworkMapsToChainParamsAndUnknownFails(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestNewDelegationResolvesTheSignerKeysOfItsAddresses(t *testing.T) {
+func TestNewDelegationBuildsOnTheCurrentSignerKey(t *testing.T) {
 	p := renewalParams(t)
 	operator, rotated, retired := p.Signers.Operator, scalarKey(5), scalarKey(6)
 	batchCosigner := p.Signers.BatchCosigner
 	plain, err := NewDelegation(p)
 	require.NoError(t, err)
-	emulatedDoc := templates.EmulatorTemplates["renew.json"]
-	emulated := builtOn(t, p, emulatedDoc, template.Keys{
-		Operator: operator, Emulator: retired, BatchCosigner: batchCosigner,
-	})
-	past, ahead := p.Now.Add(-time.Second), p.Now.Add(time.Hour)
+	past := p.Now.Add(-time.Second)
 	fixtures := []struct {
-		name      string
-		template  []byte
-		signers   Signers
-		addresses []string
-		want      error
-		inputs    []Input
+		name     string
+		template []byte
+		signers  Signers
+		signer   *btcec.PublicKey
+		want     error
 	}{
 		{
-			name:      "of the current signer key",
-			signers:   Signers{Operator: operator},
-			addresses: plain.Addresses(),
-			inputs:    plain.Inputs,
+			name:    "arkd holds no deprecated key",
+			signers: Signers{Operator: operator},
+			signer:  operator,
 		},
 		{
-			name:      "of an operator key arkd rotated away from",
-			signers:   Signers{Operator: rotated, Deprecated: []Signer{{Pubkey: operator}}},
-			addresses: plain.Addresses(),
-			inputs:    plain.Inputs,
+			name:    "arkd rotated away from the key of an earlier registration",
+			signers: Signers{Operator: rotated, Deprecated: []Signer{{Pubkey: operator}}},
+			signer:  rotated,
 		},
 		{
-			name:      "of the emulator key arkd's signer took over",
-			template:  emulatedDoc,
-			signers:   Signers{Operator: operator, Deprecated: []Signer{{Pubkey: retired}}},
-			addresses: emulated.Addresses(),
-			inputs:    emulated.Inputs,
-		},
-		{
-			name:     "of a rotated operator key next to the emulator key",
-			template: emulatedDoc,
+			name: "a deprecated key is past its cutoff",
 			signers: Signers{
-				Operator: rotated, Deprecated: []Signer{{Pubkey: operator}, {Pubkey: retired}},
+				Operator: operator, Deprecated: []Signer{{Pubkey: retired, Cutoff: past}},
 			},
-			addresses: emulated.Addresses(),
-			inputs:    emulated.Inputs,
+			signer: operator,
 		},
 		{
-			name:     "none, for a contract naming the emulator key",
-			template: emulatedDoc,
+			name:     "the template names the emulator key",
+			template: templates.EmulatorTemplates["renew.json"],
 			signers:  Signers{Operator: operator, Deprecated: []Signer{{Pubkey: retired}}},
 			want:     ErrInvalidArgs,
-		},
-		{
-			name: "of a deprecated key before its cutoff",
-			signers: Signers{
-				Operator: rotated, Deprecated: []Signer{{Pubkey: operator, Cutoff: ahead}},
-			},
-			addresses: plain.Addresses(),
-			inputs:    plain.Inputs,
-		},
-		{
-			name:      "in upper case",
-			signers:   Signers{Operator: operator},
-			addresses: []string{strings.ToUpper(plain.Inputs[0].Address)},
-			inputs:    plain.Inputs,
-		},
-		{
-			name: "of a deprecated key past its cutoff",
-			signers: Signers{
-				Operator: rotated, Deprecated: []Signer{{Pubkey: operator, Cutoff: past}},
-			},
-			addresses: plain.Addresses(),
-			want:      ErrSignerDeprecated,
-		},
-		{
-			name:     "of the emulator key past its cutoff",
-			template: emulatedDoc,
-			signers: Signers{
-				Operator: operator, Deprecated: []Signer{{Pubkey: retired, Cutoff: past}},
-			},
-			addresses: emulated.Addresses(),
-			want:      ErrSignerDeprecated,
-		},
-		{
-			name: "none, for a contract that does not name the key past its cutoff",
-			signers: Signers{
-				Operator: operator, Deprecated: []Signer{{Pubkey: retired, Cutoff: past}},
-			},
-			inputs: plain.Inputs,
-		},
-		{
-			name:      "of a key arkd does not hold",
-			signers:   Signers{Operator: rotated},
-			addresses: plain.Addresses(),
-			want:      ErrInvalidArgs,
-		},
-		{
-			name:      "one too many",
-			signers:   Signers{Operator: operator},
-			addresses: append(plain.Addresses(), plain.Inputs[0].Address),
-			want:      ErrInvalidArgs,
 		},
 	}
 	for _, f := range fixtures {
 		t.Run(f.name, func(t *testing.T) {
 			p := p
-			p.Signers, p.Addresses = f.signers, f.addresses
+			p.Signers = f.signers
 			p.Signers.BatchCosigner = batchCosigner
 			if f.template != nil {
 				p.Template = parseDoc(t, f.template)
@@ -386,24 +320,14 @@ func TestNewDelegationResolvesTheSignerKeysOfItsAddresses(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			require.Equal(t, f.inputs, d.Inputs)
+			require.Equal(t, plain.Fingerprint, d.Fingerprint)
+			decoded, err := arklib.DecodeAddressV0(d.Inputs[0].Address)
+			require.NoError(t, err)
+			require.Equal(
+				t, schnorr.SerializePubKey(f.signer), schnorr.SerializePubKey(decoded.Signer),
+			)
 		})
 	}
-
-	t.Run("none asks for arkd's current signer key", func(t *testing.T) {
-		p := p
-		p.Signers = Signers{
-			Operator: rotated, BatchCosigner: batchCosigner,
-			Deprecated: []Signer{{Pubkey: operator}},
-		}
-		current, err := NewDelegation(p)
-		require.NoError(t, err)
-		require.Equal(t, plain.Fingerprint, current.Fingerprint)
-		require.NotEqual(t, plain.Scripts(), current.Scripts())
-		decoded, err := arklib.DecodeAddressV0(current.Inputs[0].Address)
-		require.NoError(t, err)
-		require.True(t, decoded.Signer.IsEqual(rotated))
-	})
 }
 
 func TestInstantiate(t *testing.T) {

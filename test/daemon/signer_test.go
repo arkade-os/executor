@@ -1,13 +1,17 @@
 package daemon
 
 import (
+	"encoding/hex"
 	"net/http"
 	"os"
 	"testing"
 	"time"
 
 	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
+	domain "github.com/arkade-os/executor/internal/core/domain/delegation"
+	"github.com/arkade-os/executor/internal/infrastructure/postgres"
 	tpl "github.com/arkade-os/executor/pkg/template"
+	"github.com/arkade-os/executor/pkg/template/ecies"
 	"github.com/arkade-os/executor/templates"
 	"github.com/btcsuite/btcd/address/v2"
 	"github.com/btcsuite/btcd/btcec/v2"
@@ -28,23 +32,16 @@ func TestArkdRenewsTheContractsOfTheRetiredEmulator(t *testing.T) {
 
 	code, body := post(t, d.RestURL+"/v1/delegation", registration)
 	require.Equal(t, http.StatusBadRequest, code, string(body))
-	require.Contains(t, string(body), "retired emulator", "no new contract without its addresses")
+	require.Contains(t, string(body), "retired emulator", "no new contract on its key")
 
-	registration["addresses"] = retiredAddresses(t, d, doc, variables)
-	code, body = post(t, d.RestURL+"/v1/delegation", registration)
-	require.Equal(t, http.StatusOK, code, string(body))
-	w := decodeDelegation(t, body)
+	w := seedRetiredDelegation(t, d, templateID, doc, variables)
+	d = d.Restart(t, WithSessions(time.Second, 128), WithDefaultTemplates)
 	require.Len(t, renewKeys(t, w), 2, "arkd's key next to the emulator's tweaked key")
 	require.True(t, addressSigner(t, w).IsEqual(d.Operator))
 
 	d.Arkd.FundAged(w.Inputs[0].Script, 10_000, time.Hour, time.Now().Add(500*time.Second))
 	waitAttempts(t, d, w.ID, 1, "succeeded")
 	require.Zero(t, failures(t, d, templateID))
-
-	code, body = post(t, d.RestURL+"/v1/delegation", registration)
-	require.Equal(t, http.StatusOK, code, string(body))
-	require.Equal(t, w.ID, decodeDelegation(t, body).ID)
-	require.Equal(t, 1, tableRows(t, d, "delegations"))
 }
 
 func TestDelegationsOutliveARotationOfArkdsSignerKey(t *testing.T) {
@@ -70,13 +67,6 @@ func TestDelegationsOutliveARotationOfArkdsSignerKey(t *testing.T) {
 	require.Equal(t, "active", current.Status)
 	require.True(t, addressSigner(t, old).IsEqual(rotatedAway))
 	require.True(t, addressSigner(t, current).IsEqual(d.Operator))
-
-	for _, registered := range []delegation{old, current} {
-		registration["addresses"] = []string{registered.Inputs[0].Address}
-		code, body = post(t, d.RestURL+"/v1/delegation", registration)
-		require.Equal(t, http.StatusOK, code, string(body))
-		require.Equal(t, registered.ID, decodeDelegation(t, body).ID)
-	}
 	require.Equal(t, 2, tableRows(t, d, "delegations"))
 
 	d.Arkd.FundAged(current.Inputs[0].Script, 10_000, time.Hour, time.Now().Add(500*time.Second))
@@ -106,16 +96,8 @@ func TestSignerKeyPastItsCutoffIsNoLongerServed(t *testing.T) {
 	)
 	require.Zero(t, failures(t, d, templateID))
 
-	registration := map[string]any{
-		"templateId": templateID, "variables": old.Variables,
-		"addresses": []string{old.Inputs[0].Address},
-	}
+	registration := map[string]any{"templateId": templateID, "variables": old.Variables}
 	code, body := post(t, d.RestURL+"/v1/delegation", registration)
-	require.Equal(t, http.StatusPreconditionFailed, code, string(body))
-	require.Contains(t, string(body), "past its cutoff")
-
-	delete(registration, "addresses")
-	code, body = post(t, d.RestURL+"/v1/delegation", registration)
 	require.Equal(t, http.StatusOK, code, string(body))
 	current := decodeDelegation(t, body)
 	require.True(t, addressSigner(t, current).IsEqual(d.Operator))
@@ -160,8 +142,7 @@ func TestOnchainContractIsServedPastTheCutoffOfItsSignerKey(t *testing.T) {
 	doc, err := os.ReadFile("../../internal/core/domain/execution/testdata/onchain_arkade.json")
 	require.NoError(t, err)
 	templateID := registerDoc(t, d, doc)
-	addresses := retiredAddresses(t, d, doc, nil)
-	w := registerDelegationWith(t, d, templateID, nil, addresses...)
+	w := seedRetiredDelegation(t, d, templateID, doc, nil)
 	require.True(t, w.Inputs[0].Onchain)
 
 	d.Arkd.Deprecate(retiredEmulator, time.Now().Add(-time.Minute))
@@ -173,9 +154,6 @@ func TestOnchainContractIsServedPastTheCutoffOfItsSignerKey(t *testing.T) {
 	require.Equal(t, []string{outpoint}, attempts[0].Coins)
 	require.Empty(t, attempts[0].Error)
 	require.Equal(t, []string{attempts[0].Txid}, d.Arkd.cosigned())
-
-	again := registerDelegationWith(t, d, templateID, nil, addresses...)
-	require.Equal(t, w.ID, again.ID)
 }
 
 func addressSigner(t *testing.T, w delegation) *btcec.PublicKey {
@@ -185,9 +163,9 @@ func addressSigner(t *testing.T, w delegation) *btcec.PublicKey {
 	return decoded.Signer
 }
 
-func retiredAddresses(
-	t *testing.T, d *Daemon, doc []byte, variables map[string]string,
-) []string {
+func seedRetiredDelegation(
+	t *testing.T, d *Daemon, templateID string, doc []byte, variables map[string]string,
+) delegation {
 	t.Helper()
 	parsed, err := tpl.Parse(doc, artifactDocs())
 	require.NoError(t, err)
@@ -203,19 +181,41 @@ func retiredAddresses(
 			ExitDelay: info.UnilateralExitDelay,
 		},
 		Variables: vars,
+		Decrypt: func(sealed []byte) ([]byte, error) {
+			return ecies.Decrypt(newKey(9), sealed, templateID)
+		},
 	})
 	require.NoError(t, err)
-	addresses := make([]string, len(parsed.Inputs()))
-	for i, slot := range parsed.Inputs() {
-		if !slot.Onchain {
-			addresses[i] = arkAddress(t, d, inst.PkScript(i))
-			continue
-		}
-		addr, err := address.NewAddressTaproot(
-			inst.PkScript(i)[2:], &chaincfg.RegressionNetParams,
-		)
-		require.NoError(t, err)
-		addresses[i] = addr.EncodeAddress()
+	seeded := domain.Delegation{
+		Fingerprint: "seeded", TemplateID: templateID, Variables: variables,
+		Status: domain.StatusActive,
 	}
-	return addresses
+	if seeded.Variables == nil {
+		seeded.Variables = map[string]string{}
+	}
+	for i, slot := range parsed.Inputs() {
+		locktime, _ := inst.Locktime(i)
+		in := domain.Input{
+			Name: slot.Name, Onchain: slot.Onchain, Script: hex.EncodeToString(inst.PkScript(i)),
+			Tapscripts: inst.Tapscripts(i), Locktime: locktime, Sequence: inst.Sequence(i),
+			TxLocktime: inst.TxLocktime(),
+		}
+		if slot.Onchain {
+			addr, err := address.NewAddressTaproot(
+				inst.PkScript(i)[2:], &chaincfg.RegressionNetParams,
+			)
+			require.NoError(t, err)
+			in.Address = addr.EncodeAddress()
+		} else {
+			in.Address = arkAddress(t, d, inst.PkScript(i))
+		}
+		seeded.Inputs = append(seeded.Inputs, in)
+	}
+	db, err := postgres.Open(t.Context(), d.dsn)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	require.NoError(t, db.Delegations().AddOrUpdate(t.Context(), &seeded))
+	code, body := get(t, d.RestURL+"/v1/delegation?address="+seeded.Inputs[0].Address)
+	require.Equal(t, http.StatusOK, code, string(body))
+	return decodeDelegation(t, body)
 }

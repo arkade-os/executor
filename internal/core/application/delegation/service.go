@@ -108,11 +108,8 @@ func NewService(
 	return s
 }
 
-// RegisterDelegation binds a template to variables. addresses are the input addresses the client
-// derived, which name the signer keys of its contract; none asks for arkd's current signer key.
 func (s *Service) RegisterDelegation(
-	ctx context.Context, templateID string, variables map[string]string, addresses []string,
-	expiresAt *time.Time,
+	ctx context.Context, templateID string, variables map[string]string, expiresAt *time.Time,
 ) (*delegation.Delegation, error) {
 	tmpl, err := s.registry.Usable(ctx, templateID)
 	if err != nil {
@@ -122,8 +119,7 @@ func (s *Service) RegisterDelegation(
 	d, err := delegation.NewDelegation(delegation.DelegationParams{
 		Template: tmpl, Variables: variables, MaxVariablesBytes: s.limits.MaxVariablesBytes,
 		ExpiresAt: expiresAt, Now: time.Now(), MinExpiry: s.limits.MinDelegationExpiry,
-		Signers: s.signers, Addresses: addresses, Decrypt: s.decryptFor(templateID),
-		Network: s.network,
+		Signers: s.signers, Decrypt: s.decryptFor(templateID), Network: s.network,
 	})
 	if err != nil {
 		return nil, err

@@ -247,7 +247,10 @@ func TestPublicDelegationDoesNotTakeTheCoinOfASpawnedOne(t *testing.T) {
 
 	// the claim template without its trigger locks the same script, and the public delegation is
 	// older
-	public := registerUntriggeredClaim(t, d)
+	untriggered := editClaim(t, func(doc map[string]any) {
+		delete(doc["delegation"].(map[string]any), "trigger")
+	})
+	public := registerDoc(t, d, untriggered)
 	vars := map[string]string{
 		"taptree": hex.EncodeToString(
 			funding.Outputs[0].TaprootTapTree,
@@ -255,9 +258,11 @@ func TestPublicDelegationDoesNotTakeTheCoinOfASpawnedOne(t *testing.T) {
 		"receiver_program": sw.variables["receiver_program"],
 		"terms":            sw.sealTerms(t, d, public, sw.variables["receiver_program"], 1),
 	}
-	older := registerDelegationWith(t, d, public, vars, arkAddress(t, d, script))
+	older := seedRetiredDelegation(t, d, public, untriggered, vars)
 	require.Equal(t, hex.EncodeToString(script), older.Inputs[0].Script)
 
+	d = d.Restart(t, WithSealingKey)
+	waitStreaming(t, d)
 	d.Arkd.Stream(funding)
 	var spawned delegation
 	require.Eventually(t, func() bool {
@@ -429,13 +434,6 @@ func registerStreamTemplate(t *testing.T, d *Daemon, ttl int) string {
 
 // registerUntriggeredClaim registers the claim template without its trigger, which clients may
 // register delegations of.
-func registerUntriggeredClaim(t *testing.T, d *Daemon) string {
-	t.Helper()
-	return registerDoc(t, d, editClaim(t, func(doc map[string]any) {
-		delete(doc["delegation"].(map[string]any), "trigger")
-	}))
-}
-
 func editClaim(t *testing.T, edit func(map[string]any)) []byte {
 	t.Helper()
 	var doc map[string]any

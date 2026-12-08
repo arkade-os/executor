@@ -274,12 +274,13 @@ func boardingAndRenewal(t *testing.T, d *Daemon, window int64) (board, renewal d
 }
 
 func registerDelegationWith(
-	t *testing.T, d *Daemon, templateID string, variables map[string]string, addresses ...string,
+	t *testing.T, d *Daemon, templateID string, variables map[string]string,
 ) delegation {
 	t.Helper()
-	code, body := post(t, d.RestURL+"/v1/delegation", map[string]any{
-		"templateId": templateID, "variables": variables, "addresses": addresses,
-	})
+	code, body := post(
+		t, d.RestURL+"/v1/delegation",
+		map[string]any{"templateId": templateID, "variables": variables},
+	)
 	require.Equal(t, http.StatusOK, code, string(body))
 	return decodeDelegation(t, body)
 }

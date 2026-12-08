@@ -10,6 +10,8 @@ import (
 	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
 	"github.com/arkade-os/arkd/pkg/client-lib/client"
 	executorv1 "github.com/arkade-os/executor/api-spec/protobuf/gen/executor/v1"
+	domain "github.com/arkade-os/executor/internal/core/domain/delegation"
+	"github.com/arkade-os/executor/internal/infrastructure/postgres"
 	template "github.com/arkade-os/executor/pkg/template"
 	"github.com/arkade-os/executor/pkg/template/artifact"
 	"github.com/arkade-os/executor/templates"
@@ -32,19 +34,20 @@ func TestArkdRenewsTheContractsOfTheRetiredEmulator(t *testing.T) {
 	o := newOwner(t, d)
 	keys := o.keys
 	keys.Emulator = retiredEmulator(t)
-	address := retiredRenewalAddress(t, keys, o.variables(0))
 
 	_, err := d.client.RegisterDelegation(t.Context(), &executorv1.RegisterDelegationRequest{
 		TemplateId: templateID, Variables: o.variables(0),
 	})
 	require.Equal(t, codes.InvalidArgument, status.Code(err), "no new contract on the retired key")
 
-	resp, err := d.client.RegisterDelegation(t.Context(), &executorv1.RegisterDelegationRequest{
-		TemplateId: templateID, Variables: o.variables(0), Addresses: []string{address},
-	})
+	address := seedRetiredRenewal(t, d, templateID, keys, o.variables(0))
+	d.stop()
+	d = d.restart(t)
+	resp, err := d.client.GetDelegation(
+		t.Context(), &executorv1.GetDelegationRequest{Address: address},
+	)
 	require.NoError(t, err)
 	w := resp.Delegation
-	require.Equal(t, address, w.Inputs[0].Address)
 	pay(t, fundedWallet(t), address)
 	require.Equal(t, delegateAmount, landed(t, d, w, w, 1)[0].Amount)
 }
@@ -65,8 +68,8 @@ func retiredEmulator(t *testing.T) *btcec.PublicKey {
 	return nil
 }
 
-func retiredRenewalAddress(
-	t *testing.T, keys template.Keys, variables map[string]string,
+func seedRetiredRenewal(
+	t *testing.T, d executor, templateID string, keys template.Keys, variables map[string]string,
 ) string {
 	t.Helper()
 	docs := map[string][]byte{}
@@ -90,5 +93,19 @@ func retiredRenewalAddress(
 		HRP: arklib.BitcoinRegTest.Addr, Signer: keys.Operator, VtxoTapKey: key,
 	}).EncodeV0()
 	require.NoError(t, err)
+	locktime, _ := inst.Locktime(0)
+	seeded := domain.Delegation{
+		Fingerprint: "seeded", TemplateID: templateID, Variables: variables,
+		Status: domain.StatusActive,
+		Inputs: []domain.Input{{
+			Name: tpl.Inputs()[0].Name, Script: hex.EncodeToString(inst.PkScript(0)),
+			Tapscripts: inst.Tapscripts(0), Locktime: locktime, Address: address,
+			Sequence: inst.Sequence(0), TxLocktime: inst.TxLocktime(),
+		}},
+	}
+	db, err := postgres.Open(t.Context(), d.cfg.DatabaseURL)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	require.NoError(t, db.Delegations().AddOrUpdate(t.Context(), &seeded))
 	return address
 }
