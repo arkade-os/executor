@@ -30,7 +30,7 @@ func TestClaimLandsThroughAnOffchainAttempt(t *testing.T) {
 	require.Eventually(t, func() bool {
 		attempts = listAttempts(t, d, w.ID)
 		return len(attempts) == 1 && attempts[0].Status == "submitted" &&
-			len(d.Arkd.submitted()) == 1
+			len(d.Arkd.finalized()) == 1
 	}, 5*time.Second, 50*time.Millisecond)
 	a := attempts[0]
 	require.Equal(t, "virtual", a.Kind)
@@ -38,7 +38,7 @@ func TestClaimLandsThroughAnOffchainAttempt(t *testing.T) {
 	require.Equal(t, []string{outpoint}, a.Coins)
 	require.Empty(t, a.Error)
 	require.Equal(t, []string{a.Txid}, d.Arkd.submitted())
-	require.Equal(t, 1, d.Emu.Signed)
+	require.Equal(t, d.Arkd.submitted(), d.Arkd.finalized())
 
 	var raw []byte
 	require.NoError(
@@ -67,12 +67,11 @@ func TestClaimLandsThroughAnOffchainAttempt(t *testing.T) {
 	require.Equal(t, 1, attemptRows(t, d, "succeeded"))
 }
 
-// the daemon dies after recording the attempt, before the emulator reached arkd.
-func TestRestartBeforeTheEmulatorFailsTheAttempt(t *testing.T) {
+func TestRestartBeforeArkdTookTheTransactionFailsTheAttempt(t *testing.T) {
 	d := Start(t, WithSealingKey)
 	w, _ := claimDelegation(t, d)
 
-	d.Emu.Hang(true, false)
+	d.Arkd.Hang(true, false)
 	outpoint := d.Arkd.Fund(w.Inputs[0].Script, 10_000, time.Now().Add(time.Hour))
 	var attempts []attempt
 	require.Eventually(t, func() bool {
@@ -81,7 +80,7 @@ func TestRestartBeforeTheEmulatorFailsTheAttempt(t *testing.T) {
 	}, 5*time.Second, 50*time.Millisecond)
 	require.Empty(t, d.Arkd.submitted())
 
-	d.Emu.Hang(false, false)
+	d.Arkd.Hang(false, false)
 	d = d.Restart(
 		t, WithSealingKey, WithLandingWindow(time.Second), WithRetryDelay(100*time.Millisecond),
 	)
@@ -100,22 +99,21 @@ func TestRestartBeforeTheEmulatorFailsTheAttempt(t *testing.T) {
 	require.Equal(t, 1, coinRows(t, d, "spent"))
 }
 
-// the emulator finalized at arkd and the daemon died before it heard back.
-func TestRestartAfterTheEmulatorFinalizedSucceedsOnceTheCoinsAreSpent(t *testing.T) {
+func TestRestartAfterArkdFinalizedSucceedsOnceTheCoinsAreSpent(t *testing.T) {
 	d := Start(t, WithSealingKey)
 	w, _ := claimDelegation(t, d)
 
-	d.Emu.Hang(false, true)
+	d.Arkd.Hang(false, true)
 	outpoint := d.Arkd.Fund(w.Inputs[0].Script, 10_000, time.Now().Add(time.Hour))
 	var attempts []attempt
 	require.Eventually(t, func() bool {
 		attempts = listAttempts(t, d, w.ID)
-		return len(attempts) == 1 && len(d.Arkd.submitted()) == 1
+		return len(attempts) == 1 && len(d.Arkd.finalized()) == 1
 	}, 5*time.Second, 50*time.Millisecond)
 	require.Equal(t, "submitted", attempts[0].Status)
 	txid := attempts[0].Txid
 
-	d.Emu.Hang(false, false)
+	d.Arkd.Hang(false, false)
 	d = d.Restart(t, WithSealingKey, WithLandingWindow(time.Minute))
 	d.Arkd.Spend(outpoint, txid)
 	require.Eventually(t, func() bool {
@@ -130,8 +128,7 @@ func TestRefusedAttemptsAreRetried(t *testing.T) {
 	d := Start(t, WithSealingKey, WithRetryDelay(300*time.Millisecond))
 	w, _ := claimDelegation(t, d)
 
-	d.Emu.Refuse(status.Error(codes.InvalidArgument, "no preimage"))
-	d.Arkd.RefuseSubmit(status.Error(codes.InvalidArgument, "bad tx"))
+	d.Arkd.Refuse(status.Error(codes.InvalidArgument, "no preimage"))
 	outpoint := d.Arkd.Fund(w.Inputs[0].Script, 10_000, time.Now().Add(time.Hour))
 	var attempts []attempt
 	require.Eventually(t, func() bool {
@@ -141,25 +138,17 @@ func TestRefusedAttemptsAreRetried(t *testing.T) {
 	require.Equal(t, "failed", attempts[0].Status)
 	require.Contains(t, attempts[0].Error, "emulator")
 	require.Contains(t, attempts[0].Error, "no preimage")
+	require.Equal(t, []string{outpoint}, attempts[0].Coins)
 	_, body := get(t, d.AdminURL+"/v1/admin/delegation/"+w.ID)
 	require.Equal(t, "present", decodeCoins(t, body)[0].Status)
-
-	d.Emu.Refuse(nil)
-	require.Eventually(t, func() bool {
-		attempts = listAttempts(t, d, w.ID)
-		return len(attempts) >= 2 && attempts[0].Error != "" &&
-			attempts[0].Error != attempts[len(attempts)-1].Error
-	}, 5*time.Second, 50*time.Millisecond, "a retry reaches arkd")
-	require.Equal(t, "failed", attempts[0].Status, "arkd refused")
-	require.Contains(t, attempts[0].Error, "bad tx")
-	require.Equal(t, []string{outpoint}, attempts[0].Coins)
 	require.Empty(t, d.Arkd.submitted())
 
-	d.Arkd.RefuseSubmit(nil)
+	d.Arkd.Refuse(nil)
 	require.Eventually(t, func() bool {
 		attempts = listAttempts(t, d, w.ID)
 		return attempts[0].Status == "submitted"
 	}, 5*time.Second, 50*time.Millisecond)
+	require.Equal(t, []string{outpoint}, attempts[0].Coins)
 	require.Equal(t, []string{attempts[0].Txid}, d.Arkd.submitted())
 
 	cancelled, _ := claimDelegation(t, d)
@@ -183,7 +172,7 @@ func TestClaimTakesTheCoinOfAnEarlierRefund(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := Start(t, WithSealingKey)
-			refundID := registerDoc(t, d, fixture(t, "vhtlc_refund.json"))
+			refundID := registerDoc(t, d, EmulatedByArkd(fixture(t, "vhtlc_refund.json")))
 			sw := newSwap(t, d, refundID)
 			refund := registerDelegationWith(t, d, refundID, sw.variables)
 			fund := func() {
@@ -214,7 +203,7 @@ func TestRefusedClaimYieldsToARefundPastItsLocktime(t *testing.T) {
 	d := Start(t, WithSealingKey, WithRetryDelay(time.Minute))
 	d.Chain.SetMedianTime(time.Now())
 	claimID := registerClaim(t, d)
-	refundID := registerDoc(t, d, fixture(t, "vhtlc_refund.json"))
+	refundID := registerDoc(t, d, EmulatedByArkd(fixture(t, "vhtlc_refund.json")))
 	sw := newSwap(t, d, claimID)
 	sw.variables["refund_locktime"] = ScriptNum(time.Now().Add(-time.Hour).Unix())
 	claim := registerDelegationWith(t, d, claimID, sw.variables)
@@ -223,7 +212,7 @@ func TestRefusedClaimYieldsToARefundPastItsLocktime(t *testing.T) {
 	refund := registerDelegationWith(t, d, refundID, variables)
 	require.Equal(t, claim.Inputs[0].Script, refund.Inputs[0].Script)
 
-	d.Emu.Refuse(status.Error(codes.InvalidArgument, "refused"))
+	d.Arkd.Refuse(status.Error(codes.InvalidArgument, "refused"))
 	d.Arkd.Fund(claim.Inputs[0].Script, 10_000, time.Now().Add(time.Hour))
 	waitAttempts(t, d, claim.ID, 1, "failed")
 	attempts := waitAttempts(t, d, refund.ID, 1, "failed")
@@ -255,7 +244,7 @@ func listAttempts(t *testing.T, d *Daemon, delegationID string) []attempt {
 
 func registerClaim(t *testing.T, d *Daemon) string {
 	t.Helper()
-	return registerDoc(t, d, fixture(t, "vhtlc_claim.json"))
+	return registerDoc(t, d, EmulatedByArkd(fixture(t, "vhtlc_claim.json")))
 }
 
 func claimDelegation(t *testing.T, d *Daemon) (delegation, swap) {

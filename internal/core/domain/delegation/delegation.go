@@ -2,11 +2,14 @@ package delegation
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
@@ -71,8 +74,9 @@ type DelegationRepository interface {
 	Get(ctx context.Context, id int64) (*Delegation, error)
 	// GetByAddress returns the newest delegation watching address, an active one first.
 	GetByAddress(ctx context.Context, address string) (*Delegation, error)
-	// GetByFingerprint returns the newest delegation with the fingerprint.
-	GetByFingerprint(ctx context.Context, fingerprint string) (*Delegation, error)
+	// GetByFingerprint returns the newest delegation with the fingerprint whose inputs are those
+	// scripts in order: the same template and variables give other scripts under other signer keys.
+	GetByFingerprint(ctx context.Context, fingerprint string, scripts []string) (*Delegation, error)
 	// Expire marks the active delegations whose expiry is not after before as expired and returns
 	// them.
 	Expire(ctx context.Context, before time.Time) ([]Delegation, error)
@@ -107,9 +111,12 @@ type DelegationParams struct {
 	ExpiresAt         *time.Time
 	Now               time.Time
 	MinExpiry         time.Duration // zero only refuses the past
-	Keys              template.Keys
-	Decrypt           func([]byte) ([]byte, error) // nil without a sealing key
-	Network           arklib.Network
+	Signers           Signers
+	// Addresses are the address of each input as the client derived it, which name the signer
+	// keys its contract is built on; none asks for arkd's current signer key.
+	Addresses []string
+	Decrypt   func([]byte) ([]byte, error) // nil without a sealing key
+	Network   arklib.Network
 }
 
 func NewDelegation(p DelegationParams) (*Delegation, error) {
@@ -128,7 +135,33 @@ func NewDelegation(p DelegationParams) (*Delegation, error) {
 			"%w: expires_at must be at least %s ahead", ErrInvalidArgs, p.MinExpiry,
 		)
 	}
-	return p.build(0)
+	if len(p.Addresses) == 0 {
+		if p.Template.NamesEmulatorKey() {
+			return nil, fmt.Errorf(
+				"%w: the template names the key of the retired emulator, give the addresses of "+
+					"its inputs", ErrInvalidArgs,
+			)
+		}
+		current := []template.Keys{p.Signers.Current()}
+		return p.resolve(0, current, func(*Delegation) error { return nil })
+	}
+	if len(p.Addresses) != len(p.Template.Inputs()) {
+		return nil, fmt.Errorf(
+			"%w: %d addresses for %d inputs", ErrInvalidArgs, len(p.Addresses),
+			len(p.Template.Inputs()),
+		)
+	}
+	candidates := p.Signers.Candidates(p.Template.NamesEmulatorKey())
+	return p.resolve(0, candidates, func(d *Delegation) error {
+		derived := d.Addresses()
+		if !slices.EqualFunc(derived, p.Addresses, strings.EqualFold) {
+			return fmt.Errorf(
+				"%w: no signer key of arkd derives the addresses, its current one derives %s",
+				ErrInvalidArgs, strings.Join(derived, ", "),
+			)
+		}
+		return nil
+	})
 }
 
 func (d *Delegation) Cancel() error {
@@ -147,10 +180,52 @@ func (d *Delegation) Resume() error {
 	return nil
 }
 
+func (d Delegation) Addresses() []string {
+	out := make([]string, len(d.Inputs))
+	for i, in := range d.Inputs {
+		out[i] = in.Address
+	}
+	return out
+}
+
+func (d Delegation) Scripts() []string {
+	out := make([]string, len(d.Inputs))
+	for i, in := range d.Inputs {
+		out[i] = in.Script
+	}
+	return out
+}
+
+// Instantiate fills tmpl with the delegation's variables under the signer keys that lock its
+// inputs, and returns those keys.
 func (d Delegation) Instantiate(
-	tmpl *template.Template, keys template.Keys, decrypt func([]byte) ([]byte, error),
-) (*template.Instance, error) {
-	return instantiate(tmpl, d.Variables, keys, decrypt)
+	tmpl *template.Template, signers Signers, decrypt func([]byte) ([]byte, error),
+) (*template.Instance, template.Keys, error) {
+	var unbuilt, unlocked error
+	for _, keys := range signers.Candidates(tmpl.NamesEmulatorKey()) {
+		inst, err := instantiate(tmpl, d.Variables, keys, decrypt)
+		if err != nil {
+			unbuilt = cmp.Or(unbuilt, err)
+			continue
+		}
+		if d.lockedBy(tmpl, inst) {
+			return inst, keys, nil
+		}
+		unlocked = ErrNoSigner
+	}
+	return nil, template.Keys{}, cmp.Or(unlocked, unbuilt)
+}
+
+func (d Delegation) lockedBy(tmpl *template.Template, inst *template.Instance) bool {
+	for i, in := range d.Inputs {
+		if in.Script == "" {
+			continue
+		}
+		if i >= len(tmpl.Inputs()) || hex.EncodeToString(inst.PkScript(i)) != in.Script {
+			return false
+		}
+	}
+	return true
 }
 
 func (p DelegationParams) check() error {
@@ -168,11 +243,33 @@ func (p DelegationParams) check() error {
 	return nil
 }
 
-func (p DelegationParams) build(streamID int64) (*Delegation, error) {
+func (p DelegationParams) resolve(
+	streamID int64, candidates []template.Keys, check func(*Delegation) error,
+) (*Delegation, error) {
+	var unbuilt, unlocked error
+	for _, keys := range candidates {
+		d, err := p.build(streamID, keys)
+		if err != nil {
+			unbuilt = cmp.Or(unbuilt, err)
+			continue
+		}
+		if err := check(d); err != nil {
+			unlocked = cmp.Or(unlocked, err)
+			continue
+		}
+		if !p.Signers.Accepts(keys, p.Template.Type(), p.Now) {
+			return nil, ErrSignerDeprecated
+		}
+		return d, nil
+	}
+	return nil, cmp.Or(unlocked, unbuilt)
+}
+
+func (p DelegationParams) build(streamID int64, keys template.Keys) (*Delegation, error) {
 	if len(p.Template.Sealed()) > 0 && p.Decrypt == nil {
 		return nil, ErrNoSealingKey
 	}
-	inst, err := instantiate(p.Template, p.Variables, p.Keys, p.Decrypt)
+	inst, err := instantiate(p.Template, p.Variables, keys, p.Decrypt)
 	if err != nil {
 		return nil, err
 	}
@@ -185,10 +282,10 @@ func (p DelegationParams) build(streamID int64) (*Delegation, error) {
 			Tapscripts: inst.Tapscripts(i), Locktime: locktime,
 			Sequence: inst.Sequence(i), TxLocktime: inst.TxLocktime(),
 		}
-		if err := checkBatchCosignerKeyLeaf(in.Tapscripts, p.Keys.BatchCosigner); err != nil {
+		if err := checkBatchCosignerKeyLeaf(in.Tapscripts, keys.BatchCosigner); err != nil {
 			return nil, err
 		}
-		in.Address, err = addressOf(inst.PkScript(i), in.Onchain, p.Keys.Operator, p.Network)
+		in.Address, err = addressOf(inst.PkScript(i), in.Onchain, keys.Operator, p.Network)
 		if err != nil {
 			return nil, err
 		}

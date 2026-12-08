@@ -12,7 +12,6 @@ func (h *Executor) GetInfo(
 	info := h.delegations.Info()
 	return &executorv1.GetInfoResponse{
 		Version: h.version, Network: info.Network, BatchCosignerPubkey: info.BatchCosignerKey,
-		OperatorPubkey: info.OperatorKey, EmulatorPubkey: info.EmulatorKey,
-		SealingPubkey: info.SealingKey,
+		OperatorPubkey: info.OperatorKey, SealingPubkey: info.SealingKey,
 	}, nil
 }

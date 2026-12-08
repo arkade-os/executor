@@ -13,20 +13,19 @@ import (
 
 func TestCheckNamesEveryDependencyWithItsError(t *testing.T) {
 	arkErr := errors.New("arkd down")
-	c := NewChecker(pinger{}, arkStub{err: arkErr}, emulatorStub{}, newLoop())
+	c := NewChecker(pinger{}, arkStub{err: arkErr}, newLoop())
 
 	entries := c.Check(t.Context())
-	require.Len(t, entries, 5)
+	require.Len(t, entries, 4)
 	names := make([]string, len(entries))
 	for i, e := range entries {
 		names[i] = e.Name
 	}
-	require.Equal(t, []string{"db", "arkd", "electrum", "emulator", "loop"}, names)
+	require.Equal(t, []string{"db", "arkd", "electrum", "loop"}, names)
 	require.NoError(t, entries[0].Err)
 	require.Equal(t, arkErr, entries[1].Err)
 	require.Error(t, entries[2].Err, "no chain connection")
 	require.NoError(t, entries[3].Err)
-	require.NoError(t, entries[4].Err)
 	require.False(t, Healthy(entries))
 
 	entries[1].Err, entries[2].Err = nil, nil
@@ -34,7 +33,7 @@ func TestCheckNamesEveryDependencyWithItsError(t *testing.T) {
 }
 
 func TestCheckBoundsASlowDependency(t *testing.T) {
-	c := NewChecker(pinger{}, arkStub{wait: true}, emulatorStub{}, newLoop())
+	c := NewChecker(pinger{}, arkStub{wait: true}, newLoop())
 	c.timeout = 50 * time.Millisecond
 	start := time.Now()
 	entries := c.Check(t.Context())
@@ -59,12 +58,6 @@ func (a arkStub) Info(ctx context.Context) (ports.ArkInfo, error) {
 		return ports.ArkInfo{}, ctx.Err()
 	}
 	return ports.ArkInfo{}, a.err
-}
-
-type emulatorStub struct{ ports.Emulator }
-
-func (emulatorStub) Info(context.Context) (ports.EmulatorInfo, error) {
-	return ports.EmulatorInfo{}, nil
 }
 
 func newLoop() *executionapp.Service {

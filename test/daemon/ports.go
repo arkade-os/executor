@@ -14,11 +14,10 @@ import (
 	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
 	"github.com/arkade-os/arkd/pkg/ark-lib/arkfee"
 	"github.com/arkade-os/arkd/pkg/ark-lib/script"
-	"github.com/arkade-os/arkd/pkg/ark-lib/tree"
 	"github.com/arkade-os/arkd/pkg/ark-lib/txsigner"
 	clientlib "github.com/arkade-os/arkd/pkg/client-lib"
 	"github.com/arkade-os/emulator/pkg/arkade"
-	"github.com/arkade-os/executor/internal/core/domain/execution"
+	domain "github.com/arkade-os/executor/internal/core/domain/delegation"
 	"github.com/arkade-os/executor/internal/core/ports"
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/btcec/v2/schnorr"
@@ -37,6 +36,7 @@ type ark struct {
 
 	mu                sync.Mutex
 	operator          *btcec.PrivateKey
+	deprecated        []deprecatedKey
 	vtxos             map[string]clientlib.Vtxo
 	txs               map[string]string
 	subs              map[string]*subscription
@@ -48,7 +48,10 @@ type ark struct {
 
 	Submitted    []string
 	Finalized    []string
-	refuseSubmit error
+	Cosigned     []string
+	refuse       error
+	hangSubmit   bool
+	hangFinalize bool
 	unreachable  bool
 	intentFee    string
 	boardingFee  string
@@ -57,33 +60,27 @@ type ark struct {
 	once         sync.Once
 }
 
+var retiredEmulator = newKey(3)
+
+type deprecatedKey struct {
+	key    *btcec.PrivateKey
+	cutoff time.Time
+}
+
 type subscription struct {
 	scripts map[string]struct{}
 	events  chan clientlib.ScriptEvent
 }
 
-type emulator struct {
-	signer        *btcec.PublicKey
-	key           *btcec.PrivateKey
-	ark           *ark
-	mu            sync.Mutex
-	refuse        error
-	hangBefore    bool
-	hangAfter     bool
-	Signed        int
-	Intents       int
-	Finalizations int
-}
-
 func (a *ark) Info(context.Context) (ports.ArkInfo, error) {
 	a.mu.Lock()
-	down := a.unreachable
+	down, operator := a.unreachable, a.operator.PubKey()
 	a.mu.Unlock()
 	if down {
 		return ports.ArkInfo{}, status.Error(codes.Unavailable, "connection refused")
 	}
 	unroll, err := (&script.CSVMultisigClosure{
-		MultisigClosure: script.MultisigClosure{PubKeys: []*btcec.PublicKey{a.operator.PubKey()}},
+		MultisigClosure: script.MultisigClosure{PubKeys: []*btcec.PublicKey{operator}},
 		Locktime:        arklib.RelativeLocktime{Type: arklib.LocktimeTypeBlock, Value: 144},
 	}).Script()
 	if err != nil {
@@ -95,9 +92,14 @@ func (a *ark) Info(context.Context) (ports.ArkInfo, error) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	deprecated := make([]domain.Signer, len(a.deprecated))
+	for i, d := range a.deprecated {
+		deprecated[i] = domain.Signer{Pubkey: d.key.PubKey(), Cutoff: d.cutoff}
+	}
 	return ports.ArkInfo{
 		Network:             arklib.BitcoinRegTest,
-		SignerPubkey:        a.operator.PubKey(),
+		SignerPubkey:        operator,
+		DeprecatedSigners:   deprecated,
 		ForfeitPubkey:       newKey(2).PubKey(),
 		ForfeitOutputScript: forfeitScript,
 		Dust:                330,
@@ -108,6 +110,33 @@ func (a *ark) Info(context.Context) (ports.ArkInfo, error) {
 			IntentOffchainInputProgram: a.intentFee, IntentOnchainInputProgram: a.boardingFee,
 		},
 	}, nil
+}
+
+// Deprecate has the signer keep signing with key, which arkd refuses past a non-zero cutoff.
+func (a *ark) Deprecate(key *btcec.PrivateKey, cutoff time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.deprecated = slices.DeleteFunc(a.deprecated, func(d deprecatedKey) bool {
+		return d.key.PubKey().IsEqual(key.PubKey())
+	})
+	a.deprecated = append(a.deprecated, deprecatedKey{key: key, cutoff: cutoff})
+}
+
+// Forget has the signer drop the deprecated key.
+func (a *ark) Forget(key *btcec.PrivateKey) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.deprecated = slices.DeleteFunc(a.deprecated, func(d deprecatedKey) bool {
+		return d.key.PubKey().IsEqual(key.PubKey())
+	})
+}
+
+// Rotate makes key the signer key and deprecates the one it replaces.
+func (a *ark) Rotate(key *btcec.PrivateKey, cutoff time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.deprecated = append(a.deprecated, deprecatedKey{key: a.operator, cutoff: cutoff})
+	a.operator = key
 }
 
 func (a *ark) Unreachable(on bool) {
@@ -161,19 +190,35 @@ func (a *ark) FundAged(
 	return outpoint
 }
 
-func (a *ark) RefuseSubmit(err error) {
+// Refuse has arkd answer err to every intent and transaction it is asked to sign, until nil.
+func (a *ark) Refuse(err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.refuseSubmit = err
+	a.refuse = err
+}
+
+// Hang has arkd answer no offchain transaction until its caller gives up: before it takes the
+// transaction, or after it finalized it.
+func (a *ark) Hang(before, after bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.hangSubmit, a.hangFinalize = before, after
 }
 
 func (a *ark) SubmitTx(
-	_ context.Context, arkTx string, checkpoints []string,
+	ctx context.Context, arkTx string, checkpoints []string,
 ) (string, string, []string, error) {
 	a.mu.Lock()
+	hang := a.hangSubmit
+	a.mu.Unlock()
+	if hang {
+		<-ctx.Done()
+		return "", "", nil, ctx.Err()
+	}
+	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.refuseSubmit != nil {
-		return "", "", nil, a.refuseSubmit
+	if a.refuse != nil {
+		return "", "", nil, a.refuse
 	}
 	tweaked := a.tweakedKeys(arkTx)
 	txid, signedArk, err := a.signAsServer(arkTx, tweaked...)
@@ -190,25 +235,46 @@ func (a *ark) SubmitTx(
 	return txid, signedArk, signed, nil
 }
 
-func (a *ark) FinalizeTx(_ context.Context, txid string, _ []string) error {
+func (a *ark) FinalizeTx(ctx context.Context, txid string, _ []string) error {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	a.Finalized = append(a.Finalized, txid)
+	hang := a.hangFinalize
+	a.mu.Unlock()
+	if hang {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	return nil
 }
 
 func (a *ark) CosignOnchainTx(ctx context.Context, raw string) (string, error) {
 	a.mu.Lock()
-	refuse := a.refuseSubmit
+	refuse := a.refuse
+	_, signed, err := a.signAsServer(raw, a.tweakedKeys(raw)...)
 	a.mu.Unlock()
 	if refuse != nil {
 		return "", refuse
 	}
-	ptx, err := psbt.NewFromRawBytes(strings.NewReader(raw), true)
 	if err != nil {
 		return "", status.Error(codes.InvalidArgument, err.Error())
 	}
-	return a.chain.Broadcast(ctx, ptx.UnsignedTx)
+	ptx, err := psbt.NewFromRawBytes(strings.NewReader(signed), true)
+	if err != nil {
+		return "", status.Error(codes.InvalidArgument, err.Error())
+	}
+	for i, in := range ptx.Inputs {
+		if len(in.TaprootScriptSpendSig) == 0 {
+			return "", status.Errorf(codes.InvalidArgument, "input %d names no signer key", i)
+		}
+	}
+	txid, err := a.chain.Broadcast(ctx, ptx.UnsignedTx)
+	if err != nil {
+		return "", status.Error(codes.Internal, "something went wrong, please retry")
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.Cosigned = append(a.Cosigned, txid)
+	return txid, nil
 }
 
 func (a *ark) GetVirtualTxs(
@@ -382,131 +448,6 @@ func (a *ark) Subscriptions() int {
 	return len(a.subs)
 }
 
-func (e *emulator) Info(context.Context) (ports.EmulatorInfo, error) {
-	return ports.EmulatorInfo{SignerPubkey: e.signer}, nil
-}
-
-func (e *emulator) SubmitTx(
-	ctx context.Context, tx string, checkpoints []string,
-) (string, []string, error) {
-	e.mu.Lock()
-	refuse, before, after := e.refuse, e.hangBefore, e.hangAfter
-	e.mu.Unlock()
-	if refuse != nil {
-		return "", nil, refuse
-	}
-	if before {
-		<-ctx.Done()
-		return "", nil, ctx.Err()
-	}
-	_, signed, signedCheckpoints, err := e.ark.SubmitTx(ctx, tx, checkpoints)
-	if err != nil {
-		return "", nil, err
-	}
-	if after {
-		<-ctx.Done()
-		return "", nil, ctx.Err()
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.Signed++
-	return signed, signedCheckpoints, nil
-}
-
-func (e *emulator) SubmitOnchainTx(_ context.Context, raw string) (string, bool, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.refuse != nil {
-		return "", false, e.refuse
-	}
-	ptx, err := psbt.NewFromRawBytes(strings.NewReader(raw), true)
-	if err != nil {
-		return "", false, err
-	}
-	packet, err := arkade.FindEmulatorPacket(ptx.UnsignedTx)
-	if err != nil {
-		return "", false, err
-	}
-	prevouts := map[wire.OutPoint]*wire.TxOut{}
-	for i, in := range ptx.Inputs {
-		if in.WitnessUtxo == nil {
-			return "", false, fmt.Errorf("input %d has no witness utxo", i)
-		}
-		prevouts[ptx.UnsignedTx.TxIn[i].PreviousOutPoint] = in.WitnessUtxo
-	}
-	fetcher := txscript.NewMultiPrevOutFetcher(prevouts)
-	hashes := txscript.NewTxSigHashes(ptx.UnsignedTx, fetcher)
-	for i := range ptx.Inputs {
-		entry := packet[0]
-		for _, p := range packet {
-			if int(p.Vin) == i {
-				entry = p
-				break
-			}
-		}
-		in := &ptx.Inputs[i]
-		if len(in.TaprootLeafScript) == 0 {
-			return "", false, fmt.Errorf("input %d has no leaf", i)
-		}
-		key := arkade.ComputeArkadeScriptPrivateKey(
-			e.key, arkade.ArkadeScriptHash(entry.Script),
-		)
-		leaf := txscript.NewBaseTapLeaf(in.TaprootLeafScript[0].Script)
-		sighash, err := txscript.CalcTapscriptSignaturehash(
-			hashes, txscript.SigHashDefault, ptx.UnsignedTx, i, fetcher, leaf,
-		)
-		if err != nil {
-			return "", false, err
-		}
-		sig, err := schnorr.Sign(key, sighash)
-		if err != nil {
-			return "", false, err
-		}
-		hash := leaf.TapHash()
-		in.TaprootScriptSpendSig = append(in.TaprootScriptSpendSig, &psbt.TaprootScriptSpendSig{
-			XOnlyPubKey: schnorr.SerializePubKey(key.PubKey()), LeafHash: hash[:],
-			Signature: sig.Serialize(), SigHash: txscript.SigHashDefault,
-		})
-	}
-	e.Signed++
-	signed, err := ptx.B64Encode()
-	return signed, false, err
-}
-
-func (e *emulator) SubmitIntent(_ context.Context, in execution.Intent) (string, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.refuse != nil {
-		return "", e.refuse
-	}
-	e.Intents++
-	return in.Proof, nil
-}
-
-func (e *emulator) SubmitFinalization(
-	_ context.Context, _ execution.Intent, forfeits []string, _ tree.FlatTxTree, _ string,
-) ([]string, string, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.refuse != nil {
-		return nil, "", e.refuse
-	}
-	e.Finalizations++
-	return forfeits, "", nil
-}
-
-func (e *emulator) Refuse(err error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.refuse = err
-}
-
-func (e *emulator) Hang(before, after bool) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.hangBefore, e.hangAfter = before, after
-}
-
 func (a *ark) signAsServer(raw string, tweaked ...*btcec.PrivateKey) (string, string, error) {
 	ptx, err := psbt.NewFromRawBytes(strings.NewReader(raw), true)
 	if err != nil {
@@ -521,7 +462,7 @@ func (a *ark) signAsServer(raw string, tweaked ...*btcec.PrivateKey) (string, st
 		if len(in.TaprootLeafScript) != 1 {
 			continue
 		}
-		for _, key := range append([]*btcec.PrivateKey{a.operator}, tweaked...) {
+		for _, key := range append(a.signerKeys(), tweaked...) {
 			if !bytes.Contains(
 				in.TaprootLeafScript[0].Script, schnorr.SerializePubKey(key.PubKey()),
 			) {
@@ -542,11 +483,21 @@ func (a *ark) tweakedKeys(raw string) []*btcec.PrivateKey {
 		return nil
 	}
 	packet, _ := arkade.FindEmulatorPacket(ptx.UnsignedTx)
-	keys := make([]*btcec.PrivateKey, len(packet))
-	for i, entry := range packet {
-		keys[i] = arkade.ComputeArkadeScriptPrivateKey(
-			a.operator, arkade.ArkadeScriptHash(entry.Script),
-		)
+	var keys []*btcec.PrivateKey
+	for _, entry := range packet {
+		for _, signer := range a.signerKeys() {
+			keys = append(keys, arkade.ComputeArkadeScriptPrivateKey(
+				signer, arkade.ArkadeScriptHash(entry.Script),
+			))
+		}
+	}
+	return keys
+}
+
+func (a *ark) signerKeys() []*btcec.PrivateKey {
+	keys := []*btcec.PrivateKey{a.operator}
+	for _, d := range a.deprecated {
+		keys = append(keys, d.key)
 	}
 	return keys
 }
@@ -605,6 +556,12 @@ func (a *ark) finalized() []string {
 	return slices.Clone(a.Finalized)
 }
 
+func (a *ark) cosigned() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.Cosigned)
+}
+
 func (a *ark) spent(outpoint string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -613,12 +570,13 @@ func (a *ark) spent(outpoint string) bool {
 
 func newArk() *ark {
 	return &ark{
-		operator:  newKey(1),
-		vtxos:     map[string]clientlib.Vtxo{},
-		txs:       map[string]string{},
-		subs:      map[string]*subscription{},
-		txStreams: map[int]chan clientlib.TransactionEvent{},
-		sessions:  newSessions(),
+		operator:   newKey(1),
+		deprecated: []deprecatedKey{{key: retiredEmulator}},
+		vtxos:      map[string]clientlib.Vtxo{},
+		txs:        map[string]string{},
+		subs:       map[string]*subscription{},
+		txStreams:  map[int]chan clientlib.TransactionEvent{},
+		sessions:   newSessions(),
 	}
 }
 

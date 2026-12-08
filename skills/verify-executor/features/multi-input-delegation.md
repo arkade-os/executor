@@ -13,10 +13,9 @@ finds the delegation, and the address may be any of its inputs: an active match 
 the newest id. Pay every input. The daemon spends them together once each input has one eligible
 coin. A coin at only some inputs waits.
 
-The templates registered at startup are `renew`, `board`, `htlc` and the onchain `htlc_onchain`,
-plus the standalone emulator's `renew`, `board` and `claim` when `EXECUTOR_EMULATOR_URL` is set. An
-onchain template is registered by its document like any other. The daemon watches that template's
-input addresses and arkd or the standalone emulator signs the spend.
+The templates registered at startup are `renew`, `board`, `htlc` and the onchain `htlc_onchain`.
+An onchain template is registered by its document like any other. The daemon watches that
+template's input addresses and arkd signs the spend.
 
 ## Driving it with the Go harness
 
@@ -75,7 +74,7 @@ conflicted and conclusively rejected describe the evidence above. They are not s
 
 ## Gotchas
 
-The daemon emulator signs inputs. It does not run the covenant, so a redirected surplus is not
+The stand-in arkd signs inputs. It does not run the covenant, so a redirected surplus is not
 disproved by these tests. The value check rejects outputs that exceed the inputs. A graceful
 `Daemon.Restart` records the in-flight error and does not prove crash rebroadcast; that is the
 rebroadcast unit test. `all_outputs`, several trigger rules, and more than 64 inputs are refused.

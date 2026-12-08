@@ -67,10 +67,8 @@ type GetInfoResponse struct {
 	OperatorPubkey      string `protobuf:"bytes,4,opt,name=operator_pubkey,json=operatorPubkey,proto3" json:"operator_pubkey,omitempty"`
 	// sealing_pubkey seals template secrets for this daemon; empty without a sealing key.
 	SealingPubkey string `protobuf:"bytes,5,opt,name=sealing_pubkey,json=sealingPubkey,proto3" json:"sealing_pubkey,omitempty"`
-	// emulator_pubkey merges into operator_pubkey once arkd's signer runs the arkade contracts.
-	EmulatorPubkey string `protobuf:"bytes,6,opt,name=emulator_pubkey,json=emulatorPubkey,proto3" json:"emulator_pubkey,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetInfoResponse) Reset() {
@@ -138,20 +136,17 @@ func (x *GetInfoResponse) GetSealingPubkey() string {
 	return ""
 }
 
-func (x *GetInfoResponse) GetEmulatorPubkey() string {
-	if x != nil {
-		return x.EmulatorPubkey
-	}
-	return ""
-}
-
 type RegisterDelegationRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	TemplateId string                 `protobuf:"bytes,1,opt,name=template_id,json=templateId,proto3" json:"template_id,omitempty"`
 	// variables are the template's declared variables, values in lower-case hex.
 	Variables map[string]string `protobuf:"bytes,2,rep,name=variables,proto3" json:"variables,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// expires_at is unix seconds; 0 never expires.
-	ExpiresAt     int64 `protobuf:"varint,3,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	ExpiresAt int64 `protobuf:"varint,3,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	// addresses are the address of each template input, in order, as the client derived it. They
+	// name the signer keys the contract is built on: the operator's current one or a deprecated
+	// one, refused once its cutoff has passed. Empty asks for the current signer key.
+	Addresses     []string `protobuf:"bytes,4,rep,name=addresses,proto3" json:"addresses,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -205,6 +200,13 @@ func (x *RegisterDelegationRequest) GetExpiresAt() int64 {
 		return x.ExpiresAt
 	}
 	return 0
+}
+
+func (x *RegisterDelegationRequest) GetAddresses() []string {
+	if x != nil {
+		return x.Addresses
+	}
+	return nil
 }
 
 type RegisterDelegationResponse struct {
@@ -1318,20 +1320,20 @@ var File_executor_v1_service_proto protoreflect.FileDescriptor
 const file_executor_v1_service_proto_rawDesc = "" +
 	"\n" +
 	"\x19executor/v1/service.proto\x12\vexecutor.v1\x1a!meshapi/gateway/annotations.proto\"\x10\n" +
-	"\x0eGetInfoRequest\"\xf2\x01\n" +
+	"\x0eGetInfoRequest\"\xe0\x01\n" +
 	"\x0fGetInfoResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x18\n" +
 	"\anetwork\x18\x02 \x01(\tR\anetwork\x122\n" +
 	"\x15batch_cosigner_pubkey\x18\x03 \x01(\tR\x13batchCosignerPubkey\x12'\n" +
 	"\x0foperator_pubkey\x18\x04 \x01(\tR\x0eoperatorPubkey\x12%\n" +
-	"\x0esealing_pubkey\x18\x05 \x01(\tR\rsealingPubkey\x12'\n" +
-	"\x0femulator_pubkey\x18\x06 \x01(\tR\x0eemulatorPubkey\"\xee\x01\n" +
+	"\x0esealing_pubkey\x18\x05 \x01(\tR\rsealingPubkeyJ\x04\b\x06\x10\aR\x0femulator_pubkey\"\x8c\x02\n" +
 	"\x19RegisterDelegationRequest\x12\x1f\n" +
 	"\vtemplate_id\x18\x01 \x01(\tR\n" +
 	"templateId\x12S\n" +
 	"\tvariables\x18\x02 \x03(\v25.executor.v1.RegisterDelegationRequest.VariablesEntryR\tvariables\x12\x1d\n" +
 	"\n" +
-	"expires_at\x18\x03 \x01(\x03R\texpiresAt\x1a<\n" +
+	"expires_at\x18\x03 \x01(\x03R\texpiresAt\x12\x1c\n" +
+	"\taddresses\x18\x04 \x03(\tR\taddresses\x1a<\n" +
 	"\x0eVariablesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"U\n" +

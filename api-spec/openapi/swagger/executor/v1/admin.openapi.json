@@ -1134,7 +1134,7 @@
       "HealthEntry": {
         "title": "HealthEntry",
         "type": "object",
-        "description": "HealthEntry is what one dependency answers: db, arkd, electrum, emulator or loop.",
+        "description": "HealthEntry is what one dependency answers: db, arkd, electrum or loop.",
         "properties": {
           "error": {
             "type": "string",

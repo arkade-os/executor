@@ -129,7 +129,7 @@
         "tags": [
           "ExecutorService"
         ],
-        "description": "RegisterDelegation binds a template to variables. The daemon acts on coins landing at the\ntemplate's input addresses until expires_at. Registering an active delegation again returns it\nunchanged.",
+        "description": "RegisterDelegation binds a template to variables. The daemon acts on coins landing at the\ntemplate's input addresses until expires_at. Registering an active delegation again returns it\nunchanged. The contracts are built on the operator's current signer key unless addresses name\nanother one.",
         "operationId": "ExecutorService_RegisterDelegation",
         "requestBody": {
           "content": {
@@ -497,10 +497,6 @@
             "type": "string",
             "description": "batch_cosigner_pubkey is the daemon's own compressed key, which cosigns arkd's batch trees."
           },
-          "emulatorPubkey": {
-            "type": "string",
-            "description": "emulator_pubkey merges into operator_pubkey once arkd's signer runs the arkade contracts."
-          },
           "network": {
             "type": "string"
           },
@@ -621,6 +617,13 @@
         "title": "RegisterDelegationRequest",
         "type": "object",
         "properties": {
+          "addresses": {
+            "type": "array",
+            "description": "addresses are the address of each template input, in order, as the client derived it. They\nname the signer keys the contract is built on: the operator's current one or a deprecated\none, refused once its cutoff has passed. Empty asks for the current signer key.",
+            "items": {
+              "type": "string"
+            }
+          },
           "expiresAt": {
             "type": "integer",
             "description": "expires_at is unix seconds; 0 never expires.",

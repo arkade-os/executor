@@ -12,7 +12,8 @@ service ExecutorService {
   }
   // RegisterDelegation binds a template to variables. The daemon acts on coins landing at the
   // template's input addresses until expires_at. Registering an active delegation again returns it
-  // unchanged.
+  // unchanged. The contracts are built on the operator's current signer key unless addresses name
+  // another one.
   rpc RegisterDelegation(RegisterDelegationRequest) returns (RegisterDelegationResponse) {
     option (meshapi.gateway.http) = {
       post: "/v1/delegation"
@@ -65,8 +66,8 @@ message GetInfoResponse {
   string operator_pubkey = 4;
   // sealing_pubkey seals template secrets for this daemon; empty without a sealing key.
   string sealing_pubkey = 5;
-  // emulator_pubkey merges into operator_pubkey once arkd's signer runs the arkade contracts.
-  string emulator_pubkey = 6;
+  reserved 6;
+  reserved "emulator_pubkey";
 }
 
 message RegisterDelegationRequest {
@@ -75,6 +76,10 @@ message RegisterDelegationRequest {
   map<string, string> variables = 2;
   // expires_at is unix seconds; 0 never expires.
   int64 expires_at = 3;
+  // addresses are the address of each template input, in order, as the client derived it. They
+  // name the signer keys the contract is built on: the operator's current one or a deprecated
+  // one, refused once its cutoff has passed. Empty asks for the current signer key.
+  repeated string addresses = 4;
 }
 message RegisterDelegationResponse {
   Delegation delegation = 1;

@@ -15,8 +15,6 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-// spendOnchain spends coins with a bitcoin transaction the emulator signs and the chain server
-// takes; a is recorded before the emulator is asked.
 func (s *Service) spendOnchain(
 	ctx context.Context, inst *delegationapp.Instance, a delegation.Attempt,
 	coins []delegation.Coin,
@@ -46,48 +44,12 @@ func (s *Service) spendOnchain(
 	}
 	s.send(attemptUpdate{attempt: a})
 	encoded := base64.StdEncoding.EncodeToString(raw.Bytes())
-	signed, broadcast, err := s.emulator.SubmitOnchainTx(ctx, encoded)
-	if err != nil {
+	if err := s.emulator.SubmitOnchainTx(ctx, encoded); err != nil {
 		fail(fmt.Errorf("emulator: %w", refusal(ctx, err)))
 		return
 	}
-	if broadcast {
-		log.WithFields(log.Fields{"delegation": a.DelegationID, "txid": txid}).
-			Info("onchain tx broadcast by the emulator")
-		s.send(attemptDone{attempt: a})
-		return
-	}
-	merged, err := merge(encoded, signed)
-	if err != nil {
-		fail(fmt.Errorf("emulator: %w", err))
-		return
-	}
-	tx, err := execution.FinalizeOnchain(merged)
-	if err != nil {
-		fail(err)
-		return
-	}
-	var wireRaw bytes.Buffer
-	if err := tx.Serialize(&wireRaw); err != nil {
-		fail(err)
-		return
-	}
-	for i := range a.Txs {
-		if a.Txs[i].Onchain && a.Txs[i].Spends {
-			a.Txs[i].Raw = wireRaw.Bytes()
-		}
-	}
-	if err := s.attempts.AddOrUpdate(ctx, &a); err != nil {
-		log.WithError(err).WithField("delegation", a.DelegationID).Error("record signed attempt")
-		s.send(skipped{coins: a.Coins})
-		return
-	}
-	if _, err := s.chain.Broadcast(ctx, tx); err != nil {
-		fail(fmt.Errorf("broadcast: %w", err))
-		return
-	}
 	log.WithFields(log.Fields{"delegation": a.DelegationID, "txid": txid}).
-		Info("onchain tx broadcast")
+		Info("onchain tx broadcast by arkd")
 	s.send(attemptDone{attempt: a})
 }
 

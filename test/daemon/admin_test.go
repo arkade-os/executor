@@ -3,11 +3,8 @@ package daemon
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"io/fs"
 	"maps"
 	"net/http"
-	"os"
 	"slices"
 	"testing"
 
@@ -103,9 +100,8 @@ func TestDeleteTemplateRefusedWhileReferenced(t *testing.T) {
 func TestDefaultTemplates(t *testing.T) {
 	d := Start(t)
 	d = d.Restart(t, func(c *config.Config) { c.DefaultTemplates = true })
-	artifacts := len(templates.Artifacts) + len(templates.EmulatorArtifacts)
-	shipped := len(templates.Templates) + len(templates.EmulatorTemplates)
-	require.Equal(t, artifacts, tableRows(t, d, "artifacts"))
+	shipped := len(templates.Templates)
+	require.Equal(t, len(templates.Artifacts), tableRows(t, d, "artifacts"))
 	all, err := d.Client.ListTemplates(t.Context(), &executorv1.ListTemplatesRequest{})
 	require.NoError(t, err)
 	require.Len(t, all.GetTemplates(), shipped)
@@ -133,20 +129,17 @@ func registerRenewal(t *testing.T, d *Daemon) (artifactID, templateID string) {
 
 func registerShipped(t *testing.T, d *Daemon, name string) (artifactID, templateID string) {
 	t.Helper()
-	doc, err := os.ReadFile("../../pkg/template/testdata/" + name)
-	if errors.Is(err, fs.ErrNotExist) {
-		doc, err = os.ReadFile("../../templates/emulator/" + name)
-	}
-	require.NoError(t, err)
-	for _, file := range slices.Sorted(maps.Keys(templates.EmulatorArtifacts)) {
-		a, err := artifact.Parse(templates.EmulatorArtifacts[file])
+	doc := templates.Templates[name]
+	require.NotEmpty(t, doc)
+	for _, file := range slices.Sorted(maps.Keys(templates.Artifacts)) {
+		a, err := artifact.Parse(templates.Artifacts[file])
 		require.NoError(t, err)
 		if !bytes.Contains(doc, []byte(a.ID())) {
 			continue
 		}
 		code, body := post(
 			t, d.AdminURL+"/v1/artifact",
-			map[string]string{"document": string(templates.EmulatorArtifacts[file])},
+			map[string]string{"document": string(templates.Artifacts[file])},
 		)
 		require.Equal(t, http.StatusOK, code, string(body))
 		if file == "delegated_vtxo.json" {

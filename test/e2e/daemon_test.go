@@ -22,7 +22,6 @@ import (
 
 const (
 	arkURL       = "localhost:7070"
-	emulatorURL  = "localhost:7073"
 	electrumURL  = "tcp://localhost:50001"
 	explorerURL  = "http://localhost:3000"
 	arkdAdminURL = "http://localhost:7071"

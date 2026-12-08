@@ -43,12 +43,3 @@ if [ "$missing" -gt 0 ]; then
   for _ in $(seq 1 "$missing"); do nigiri faucet "$address" >/dev/null; done
 fi
 echo "arkd ready"
-
-# the emulator backs off while arkd initialises and may have given up
-EMULATOR=${EMULATOR_URL:-http://localhost:7073}
-if ! curl -sf -m 3 "$EMULATOR/v1/info" >/dev/null 2>&1; then
-  echo "restarting emulator..."
-  docker restart emulator >/dev/null
-  wait_for "$EMULATOR/v1/info" '"signerPubkey"'
-fi
-echo "emulator ready"

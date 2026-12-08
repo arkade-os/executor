@@ -127,8 +127,6 @@ func TestBoardingInputBoardsThenRenews(t *testing.T) {
 	require.Equal(
 		t, "spent", coinsOf(t, d, board.ID)[0].Status, "the commitment spent the boarding input",
 	)
-	require.Equal(t, 1, d.Emu.Intents)
-	require.Equal(t, 1, d.Emu.Finalizations)
 
 	require.Eventually(
 		t, func() bool { return len(coinsOf(t, d, renewal.ID)) > 0 }, 5*time.Second,
@@ -276,13 +274,12 @@ func boardingAndRenewal(t *testing.T, d *Daemon, window int64) (board, renewal d
 }
 
 func registerDelegationWith(
-	t *testing.T, d *Daemon, templateID string, variables map[string]string,
+	t *testing.T, d *Daemon, templateID string, variables map[string]string, addresses ...string,
 ) delegation {
 	t.Helper()
-	code, body := post(
-		t, d.RestURL+"/v1/delegation",
-		map[string]any{"templateId": templateID, "variables": variables},
-	)
+	code, body := post(t, d.RestURL+"/v1/delegation", map[string]any{
+		"templateId": templateID, "variables": variables, "addresses": addresses,
+	})
 	require.Equal(t, http.StatusOK, code, string(body))
 	return decodeDelegation(t, body)
 }

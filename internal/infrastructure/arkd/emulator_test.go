@@ -96,10 +96,7 @@ func TestSubmitOnchainTx(t *testing.T) {
 	require.NoError(t, err)
 
 	ark := &cosigner{}
-	signed, broadcast, err := NewEmulator(ark).SubmitOnchainTx(t.Context(), encoded)
-	require.NoError(t, err)
-	require.Empty(t, signed)
-	require.True(t, broadcast, "arkd broadcasts what it cosigns")
+	require.NoError(t, NewEmulator(ark).SubmitOnchainTx(t.Context(), encoded))
 
 	cosigned := decode(t, ark.tx)
 	require.Equal(t, tx.TxHash(), cosigned.UnsignedTx.TxHash())

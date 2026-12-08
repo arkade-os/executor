@@ -22,7 +22,7 @@ func (h *Executor) RegisterDelegation(
 		expiresAt = &at
 	}
 	d, err := h.delegations.RegisterDelegation(
-		ctx, req.GetTemplateId(), req.GetVariables(), expiresAt,
+		ctx, req.GetTemplateId(), req.GetVariables(), req.GetAddresses(), expiresAt,
 	)
 	if err != nil {
 		return nil, toStatus(err)

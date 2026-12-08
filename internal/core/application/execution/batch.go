@@ -240,16 +240,6 @@ func (b *batchWorker) intentOf(
 	if err != nil {
 		return nil, err
 	}
-	if in.HasArkadePacket {
-		cosigned, err := s.emulator.SubmitIntent(ctx, *in)
-		if err != nil {
-			return nil, fmt.Errorf("emulator: %w", refusal(ctx, err))
-		}
-		if err := sameProofTx(in.Proof, cosigned); err != nil {
-			return nil, fmt.Errorf("emulator: %w", err)
-		}
-		in.Proof = cosigned
-	}
 	return in, nil
 }
 
@@ -478,14 +468,6 @@ func (b *batchWorker) finalization(ev ports.BatchFinalization) {
 		b.abort(err)
 		return
 	}
-	var flat tree.FlatTxTree
-	if ev.ConnectorTree != nil {
-		var err error
-		if flat, err = ev.ConnectorTree.Serialize(); err != nil {
-			b.abort(err)
-			return
-		}
-	}
 	forfeits := make([][]string, len(r.intents))
 	for i, h := range r.intents {
 		var err error
@@ -499,40 +481,22 @@ func (b *batchWorker) finalization(ev ports.BatchFinalization) {
 	var g errgroup.Group
 	g.SetLimit(cap(b.s.slots))
 	for i, h := range r.intents {
-		g.Go(func() error { return b.forfeit(h, forfeits[i], flat, ev.CommitmentTx) })
+		g.Go(func() error { return b.forfeit(h, forfeits[i], ev.CommitmentTx) })
 	}
 	if err := g.Wait(); err != nil {
 		b.abort(err)
 	}
 }
 
-func (b *batchWorker) forfeit(
-	h *registration, forfeits []string, connectors tree.FlatTxTree, commitmentTx string,
-) error {
-	signed, remoteCommitment := forfeits, ""
-	if h.intent.HasArkadePacket {
-		boarding, err := boardingCommitment(h.intent, commitmentTx)
-		if err != nil {
-			return err
-		}
-		if signed, remoteCommitment, err = b.s.emulator.SubmitFinalization(
-			b.s.ctx, *h.intent, forfeits, connectors, boarding,
-		); err != nil {
-			return fmt.Errorf("emulator finalization: %w", refusal(b.s.ctx, err))
-		}
-	}
-	signed, err := signForfeits(forfeits, signed)
+func (b *batchWorker) forfeit(h *registration, forfeits []string, commitmentTx string) error {
+	commitment, err := boardingCommitment(h.intent, commitmentTx)
 	if err != nil {
 		return err
 	}
-	signedCommitment, err := signCommitment(h.intent, commitmentTx, remoteCommitment)
-	if err != nil {
-		return err
-	}
-	if len(signed) == 0 && signedCommitment == "" {
+	if len(forfeits) == 0 && commitment == "" {
 		return nil // arkd recovers swept vtxos on its own
 	}
-	if err := b.s.ark.SubmitSignedForfeitTxs(b.s.ctx, signed, signedCommitment); err != nil {
+	if err := b.s.ark.SubmitSignedForfeitTxs(b.s.ctx, forfeits, commitment); err != nil {
 		return fmt.Errorf("forfeits: %w", err)
 	}
 	return nil
@@ -735,21 +699,6 @@ func cosignedLeaves(node *tree.TxTree, key []byte) ([]delivery, error) {
 		out = append(out, leaves...)
 	}
 	return out, nil
-}
-
-func sameProofTx(local, remote string) error {
-	txids := make([]string, 0, 2)
-	for _, raw := range []string{local, remote} {
-		p, err := psbt.NewFromRawBytes(strings.NewReader(raw), true)
-		if err != nil {
-			return fmt.Errorf("intent proof: %w", err)
-		}
-		txids = append(txids, p.UnsignedTx.TxHash().String())
-	}
-	if txids[0] != txids[1] {
-		return errors.New("cosigned intent proof differs from the one submitted")
-	}
-	return nil
 }
 
 func sweepTapTreeRoot(forfeitKey *btcec.PublicKey, expiry arklib.RelativeLocktime) ([]byte, error) {

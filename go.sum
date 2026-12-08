@@ -26,12 +26,8 @@ github.com/arkade-os/arkd/pkg/client-wallet v0.0.0-20260901090427-f863e4847193 h
 github.com/arkade-os/arkd/pkg/client-wallet v0.0.0-20260901090427-f863e4847193/go.mod h1:m9EFmzytNLSKq5cmsvbjilxlqmNPoMaA4fCowT1BM7E=
 github.com/arkade-os/arkd/pkg/errors v0.0.0-20261105114752-97386cb3d95c h1:GNrnES3l7b/c4c+q1KU+o4MiDQJLu5EIfM7UIojC6fw=
 github.com/arkade-os/arkd/pkg/errors v0.0.0-20261105114752-97386cb3d95c/go.mod h1:MdSG6glVLNnY7pFcDSOm97VDhvvZGu5enva+y9m6Tas=
-github.com/arkade-os/emulator/api-spec v0.1.0 h1:EYa7rRBh7elq6xLjsL0Zhggu1v9lvwZoE5MdSUjvcF8=
-github.com/arkade-os/emulator/api-spec v0.1.0/go.mod h1:tEIk3jkGMkN3zo4oc9Pyds2bQVKL83rZ6aUX5KVeYLU=
 github.com/arkade-os/emulator/pkg/arkade v0.2.0 h1:laR0VZN3+Tr/kG8GW2o1m1R2FVS0cFlmTaOwWs24uOQ=
 github.com/arkade-os/emulator/pkg/arkade v0.2.0/go.mod h1:FXV0V6/SFckzIe3tRg8p24uL6H5ewuvsLEsqOj7y6pk=
-github.com/arkade-os/emulator/pkg/client v0.1.0 h1:FkfGY1gWyZIqfqqWCNIpk4iWgl8W2fCN2PCGVdM8ZpY=
-github.com/arkade-os/emulator/pkg/client v0.1.0/go.mod h1:ZfNMM2r1uu2Hev+R2zJQfsIC+TSsQqcj07GVS6O4Tw0=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
 github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbKbnv/1ERSJQ0ibhJ6rlkpw=
 github.com/bits-and-blooms/bitset v1.20.0 h1:2F+rfL86jE2d/bmw7OhqUg2Sj/1rURkBn3MdfoPyRVU=

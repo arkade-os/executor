@@ -10,10 +10,12 @@ import (
 //go:embed *.json artifacts/*.json emulator/*.json emulator/artifacts/*.json
 var files embed.FS
 
-// Artifacts and Templates are the defaults arkd emulates.
+// Artifacts and Templates are the defaults a daemon registers, which arkd emulates.
 var Artifacts, Templates = documents("artifacts/*.json"), documents("*.json")
 
-// EmulatorArtifacts and EmulatorTemplates are the defaults a standalone emulator emulates.
+// EmulatorArtifacts and EmulatorTemplates are the defaults of the retired standalone emulator. No
+// daemon registers them: the instances that did keep serving them while arkd's signer holds the
+// emulator's key among its deprecated ones.
 var (
 	EmulatorArtifacts = documents("emulator/artifacts/*.json")
 	EmulatorTemplates = documents("emulator/*.json")

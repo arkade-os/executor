@@ -44,7 +44,7 @@ type SpawnParams struct {
 	Output   []byte            // script of the streamed output
 	Captured map[string]string // what the trigger captured for it
 	Now      time.Time
-	Keys     template.Keys
+	Signers  Signers
 	Decrypt  func([]byte) ([]byte, error)
 	Network  arklib.Network
 }
@@ -102,30 +102,28 @@ func (s *Stream) Cancel() error {
 }
 
 // Spawn is the delegation of the stream's template over a streamed output, expiring after the
-// trigger's lifetime; the template must lock exactly that output.
+// trigger's lifetime; the template must lock exactly that output under signer keys of arkd.
 func Spawn(p SpawnParams) (*Delegation, error) {
 	variables := maps.Clone(p.Stream.Variables)
 	maps.Copy(variables, p.Captured)
 	w := DelegationParams{
-		Template: p.Template, Variables: variables, Keys: p.Keys, Decrypt: p.Decrypt,
-		Network: p.Network,
+		Template: p.Template, Variables: variables, Now: p.Now, Signers: p.Signers,
+		Decrypt: p.Decrypt, Network: p.Network,
 	}
 	if err := w.check(); err != nil {
 		return nil, err
 	}
 	expiresAt := p.Now.Add(p.Template.Triggers()[0].TTL())
 	w.ExpiresAt = &expiresAt
-	d, err := w.build(p.Stream.ID)
-	if err != nil {
-		return nil, err
-	}
 	slot := p.Template.Triggers()[0].Input()
-	if slot < 0 || slot >= len(d.Inputs) || d.Inputs[slot].Script != hex.EncodeToString(p.Output) {
-		locked := ""
-		if slot >= 0 && slot < len(d.Inputs) {
-			locked = d.Inputs[slot].Script
+	candidates := p.Signers.Candidates(p.Template.NamesEmulatorKey())
+	return w.resolve(p.Stream.ID, candidates, func(d *Delegation) error {
+		if slot < 0 || slot >= len(d.Inputs) {
+			return fmt.Errorf("%w: it locks no input %d", ErrIneligible, slot)
 		}
-		return nil, fmt.Errorf("%w: it locks %s", ErrIneligible, locked)
-	}
-	return d, nil
+		if d.Inputs[slot].Script != hex.EncodeToString(p.Output) {
+			return fmt.Errorf("%w: it locks %s", ErrIneligible, d.Inputs[slot].Script)
+		}
+		return nil
+	})
 }

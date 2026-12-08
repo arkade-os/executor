@@ -1488,11 +1488,19 @@ func (q *Queries) SelectDelegationByAddress(ctx context.Context, address string)
 }
 
 const selectDelegationByFingerprint = `-- name: SelectDelegationByFingerprint :one
-SELECT id, fingerprint, template_id, variables, inputs, stream_id, expires_at, status, created_at, updated_at FROM delegations WHERE fingerprint = $1 ORDER BY id DESC LIMIT 1
+SELECT id, fingerprint, template_id, variables, inputs, stream_id, expires_at, status, created_at, updated_at FROM delegations
+WHERE fingerprint = $1
+  AND jsonb_path_query_array(inputs, '$[*].Script') = $2::jsonb
+ORDER BY id DESC LIMIT 1
 `
 
-func (q *Queries) SelectDelegationByFingerprint(ctx context.Context, fingerprint string) (Delegation, error) {
-	row := q.db.QueryRowContext(ctx, selectDelegationByFingerprint, fingerprint)
+type SelectDelegationByFingerprintParams struct {
+	Fingerprint string
+	Scripts     json.RawMessage
+}
+
+func (q *Queries) SelectDelegationByFingerprint(ctx context.Context, arg SelectDelegationByFingerprintParams) (Delegation, error) {
+	row := q.db.QueryRowContext(ctx, selectDelegationByFingerprint, arg.Fingerprint, arg.Scripts)
 	var i Delegation
 	err := row.Scan(
 		&i.ID,

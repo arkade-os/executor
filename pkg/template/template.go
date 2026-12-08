@@ -35,6 +35,9 @@ func (t *Template) Artifacts() []string { return t.v1.Artifacts() }
 func (t *Template) Sealed() []string    { return t.v1.Sealed() }
 func (t *Template) ContextFree() bool   { return t.v1.ContextFree() }
 
+// NamesEmulatorKey reports whether a contract names the emulator's key.
+func (t *Template) NamesEmulatorKey() bool { return t.v1.NamesEmulatorKey() }
+
 // Triggers lists one stream rule per triggered input, in input order.
 func (t *Template) Triggers() []*Trigger {
 	var out []*Trigger

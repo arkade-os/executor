@@ -76,7 +76,7 @@ docker:
 # nigiri can believe it is running after a docker restart: trust the container
 NIGIRI_UP = docker ps --format '{{.Names}}' | grep -qx bitcoin || { nigiri stop >/dev/null 2>&1; nigiri start; }
 
-## regtest-up: nigiri + arkd + emulator + fulcrum + postgres (executord runs from `make run` or the tests)
+## regtest-up: nigiri + arkd + fulcrum + postgres (executord runs from `make run` or the tests)
 regtest-up:
 	@$(NIGIRI_UP)
 	docker compose -f docker-compose.regtest.yml up -d

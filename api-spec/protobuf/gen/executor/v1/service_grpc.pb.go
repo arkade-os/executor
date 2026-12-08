@@ -36,7 +36,8 @@ type ExecutorServiceClient interface {
 	GetInfo(ctx context.Context, in *GetInfoRequest, opts ...grpc.CallOption) (*GetInfoResponse, error)
 	// RegisterDelegation binds a template to variables. The daemon acts on coins landing at the
 	// template's input addresses until expires_at. Registering an active delegation again returns it
-	// unchanged.
+	// unchanged. The contracts are built on the operator's current signer key unless addresses name
+	// another one.
 	RegisterDelegation(ctx context.Context, in *RegisterDelegationRequest, opts ...grpc.CallOption) (*RegisterDelegationResponse, error)
 	GetDelegation(ctx context.Context, in *GetDelegationRequest, opts ...grpc.CallOption) (*GetDelegationResponse, error)
 	// RegisterArtifact stores a compiler artifact under its content id. Idempotent.
@@ -144,7 +145,8 @@ type ExecutorServiceServer interface {
 	GetInfo(context.Context, *GetInfoRequest) (*GetInfoResponse, error)
 	// RegisterDelegation binds a template to variables. The daemon acts on coins landing at the
 	// template's input addresses until expires_at. Registering an active delegation again returns it
-	// unchanged.
+	// unchanged. The contracts are built on the operator's current signer key unless addresses name
+	// another one.
 	RegisterDelegation(context.Context, *RegisterDelegationRequest) (*RegisterDelegationResponse, error)
 	GetDelegation(context.Context, *GetDelegationRequest) (*GetDelegationResponse, error)
 	// RegisterArtifact stores a compiler artifact under its content id. Idempotent.

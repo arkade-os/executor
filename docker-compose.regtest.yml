@@ -1,5 +1,5 @@
-# Regtest stack on the nigiri network (`nigiri start` first). arkd and the
-# emulator share container names and ports with the emulator repo's stack.
+# Regtest stack on the nigiri network (`nigiri start` first). arkd shares
+# container names and ports with the arkd and emulator repos' stacks.
 services:
   pgnbxplorer:
     restart: unless-stopped
@@ -77,6 +77,8 @@ services:
       - ARKD_SIGNER_LOG_LEVEL=5
       - ARKD_SIGNER_PORT=6061
       - ARKD_SIGNER_SECRET_KEY=afcd3fa10f82a05fddc9574fdb13b3991b568e89cc39a72ba4401df8abef35f0
+      # the key of the retired standalone emulator, which the contracts built on it still name
+      - ARKD_SIGNER_DEPRECATED_KEYS=${ARKD_SIGNER_DEPRECATED_KEYS:-5646b2e23bbb82491fb4ef262079ff17594d5e873fc6bcea5f1453edbe1029b1}
 
   arkd:
     image: ${ARKD_IMAGE:-ghcr.io/arkade-os/arkd:v0.9.27}
@@ -123,18 +125,6 @@ services:
       - type: tmpfs
         target: /app/data
 
-  emulator:
-    image: ghcr.io/arkade-os/emulator:${EMULATOR_VERSION:-v0.0.10}
-    container_name: emulator
-    restart: unless-stopped
-    ports:
-      - "7073:7073"
-    environment:
-      - EMULATOR_SECRET_KEY=5646b2e23bbb82491fb4ef262079ff17594d5e873fc6bcea5f1453edbe1029b1
-      - EMULATOR_ARKD_URL=arkd:7070
-    depends_on:
-      - arkd
-
   fulcrum:
     restart: unless-stopped
     image: cculianu/fulcrum:v2.1.4
@@ -177,7 +167,7 @@ services:
     depends_on:
       pg:
         condition: service_healthy
-      emulator:
+      arkd:
         condition: service_started
       fulcrum:
         condition: service_started
@@ -188,7 +178,6 @@ services:
       - EXECUTOR_LOG_LEVEL=5
       - EXECUTOR_DATABASE_URL=postgres://postgres@pg:5432/executor?sslmode=disable
       - EXECUTOR_ARK_URL=arkd:7070
-      - EXECUTOR_EMULATOR_URL=emulator:7073
       - EXECUTOR_ELECTRUM_URL=tcp://fulcrum:50001
       - EXECUTOR_BATCH_COSIGNER_KEY=${EXECUTOR_BATCH_COSIGNER_KEY:-0000000000000000000000000000000000000000000000000000000000000001}
       - EXECUTOR_SEALING_KEY=${EXECUTOR_SEALING_KEY:-0000000000000000000000000000000000000000000000000000000000000002}

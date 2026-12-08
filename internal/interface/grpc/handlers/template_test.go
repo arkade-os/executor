@@ -86,10 +86,14 @@ func TestGetTemplateErrors(t *testing.T) {
 
 func testTemplateDocument(t *testing.T, name string) string {
 	t.Helper()
-	doc, err := os.ReadFile("../../../../pkg/template/testdata/" + name)
-	if errors.Is(err, fs.ErrNotExist) {
-		doc, err = os.ReadFile("../../../../templates/emulator/" + name)
+	for _, dir := range []string{"pkg/template/testdata", "templates", "templates/emulator"} {
+		doc, err := os.ReadFile("../../../../" + dir + "/" + name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		require.NoError(t, err)
+		return string(doc)
 	}
-	require.NoError(t, err)
-	return string(doc)
+	require.Fail(t, "no template "+name)
+	return ""
 }

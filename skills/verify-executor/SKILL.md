@@ -14,7 +14,7 @@ supporting checks within the relevant feature journeys.
 ## Select the proof
 
 - `make test`: root and template module checks; repository tests require disposable Postgres.
-- `test/daemon`: real Postgres and the daemon, with stand-ins for arkd, Electrum and emulator.
+- `test/daemon`: real Postgres and the daemon, with stand-ins for arkd and Electrum.
 - `test/e2e`: the daemon runs **in-process**, with real regtest dependencies and wallet clients.
   This proves API and transaction behavior; it does not exercise `cmd/executord`, environment
   loading, Docker packaging, or browser interactions.
@@ -49,7 +49,8 @@ make regtest-up
 ```
 
 This starts Nigiri and the Compose dependencies, then initializes, unlocks and funds arkd.
-`scripts/regtest-init.sh` can also restart emulator; it is not a read-only readiness probe.
+`scripts/regtest-init.sh` creates, unlocks and funds arkd's wallet; it is not a read-only readiness
+probe.
 Record which resources existed before launch and which this run created. If startup fails,
 collect logs and clean up owned resources before retrying. Do not silently repair unrelated
 code or replace another checkout's containers.
@@ -59,13 +60,13 @@ If that network is absent, use `make regtest-up` above first. The helper require
 `executor-pg` container exposing Postgres on localhost:5432; it deliberately ignores any ambient
 `EXECUTOR_DATABASE_URL` for its test subprocess.
 
-The e2e daemon runs without `EXECUTOR_EMULATOR_URL`: arkd's signer emulates every covenant, so the
-scenarios use the templates in `templates/` and fixtures whose `<EMULATOR_KEY:fn>` leaves the tests
-rewrite to `<OPERATOR_KEY:fn>`. This needs arkd images whose signer emulates: the Compose defaults
-do, and `ARKD_IMAGE`, `ARKD_WALLET_IMAGE` and `ARKD_SIGNER_IMAGE` select others before
-`make regtest-up`. Four scenarios start the daemon with `EXECUTOR_EMULATOR_URL` and are signed by
-the stack's standalone emulator: `TestStandaloneEmulator*` (an intent, an offchain and an onchain
-transaction) and `TestOnchainExitPaysTheOwnerAfterTheDelay`, whose exit leaf arkd does not cosign.
+arkd's signer emulates every covenant, so the scenarios use the templates in `templates/` and
+fixtures whose `<EMULATOR_KEY:fn>` leaves the tests rewrite to `<OPERATOR_KEY:fn>`. This needs arkd
+images whose signer emulates: the Compose defaults do, and `ARKD_IMAGE`, `ARKD_WALLET_IMAGE` and
+`ARKD_SIGNER_IMAGE` select others before `make regtest-up`. The stack's signer holds the key of the
+retired standalone emulator as a deprecated key (`ARKD_SIGNER_DEPRECATED_KEYS` in the Compose
+file): `TestArkdRenewsTheContractsOfTheRetiredEmulator` renews a contract built on it, and fails
+on a stack whose signer holds no deprecated key.
 
 ## Doctor
 

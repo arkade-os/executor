@@ -89,15 +89,59 @@ func TestSpawnRefusesWrongOutputMissingKeyOrBadCapturedValue(t *testing.T) {
 		edit func(*SpawnParams)
 		want error
 	}{
-		"another output": {func(p *SpawnParams) { p.Output = append([]byte{0x51, 0x20}, make([]byte, 32)...) }, ErrIneligible},
-		"no key":         {func(p *SpawnParams) { p.Decrypt = nil }, ErrNoSealingKey},
-		"bad value":      {func(p *SpawnParams) { p.Captured["receiver_program"] = "zz" }, ErrInvalidArgs},
+		"another output": {func(p *SpawnParams) {
+			p.Output = append([]byte{0x51, 0x20}, make([]byte, 32)...)
+		}, ErrIneligible},
+		"no emulator key": {func(p *SpawnParams) { p.Signers.Deprecated = nil }, ErrInvalidArgs},
+		"emulator key past its cutoff": {func(p *SpawnParams) {
+			p.Signers.Deprecated[0].Cutoff = p.Now.Add(-time.Second)
+		}, ErrSignerDeprecated},
+		"no key":    {func(p *SpawnParams) { p.Decrypt = nil }, ErrNoSealingKey},
+		"bad value": {func(p *SpawnParams) { p.Captured["receiver_program"] = "zz" }, ErrInvalidArgs},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := spawnParams(t)
 			tc.edit(&p)
 			_, err := Spawn(p)
 			require.ErrorIs(t, err, tc.want)
+		})
+	}
+}
+
+func TestSpawnLocksTheOutputUnderDeprecatedSignerKeys(t *testing.T) {
+	fixtures := []struct {
+		name    string
+		signers Signers
+	}{
+		{
+			name:    "an emulator key arkd's signer took over",
+			signers: Signers{Operator: scalarKey(1), Deprecated: []Signer{{Pubkey: scalarKey(3)}}},
+		},
+		{
+			name: "an operator key arkd rotated away from",
+			signers: Signers{
+				Operator:   scalarKey(5),
+				Deprecated: []Signer{{Pubkey: scalarKey(1)}, {Pubkey: scalarKey(3)}},
+			},
+		},
+		{
+			name: "before the cutoff",
+			signers: Signers{
+				Operator: scalarKey(1),
+				Deprecated: []Signer{
+					{Pubkey: scalarKey(3), Cutoff: time.Unix(1_800_000_000, 0).Add(time.Hour)},
+				},
+			},
+		},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			p := spawnParams(t)
+			f.signers.BatchCosigner = p.Signers.BatchCosigner
+			p.Signers = f.signers
+			d, err := Spawn(p)
+			require.NoError(t, err)
+			require.Equal(t, hex.EncodeToString(p.Output), d.Inputs[0].Script)
 		})
 	}
 }
@@ -115,14 +159,14 @@ func TestSpawnAddsTheStreamsVariables(t *testing.T) {
 
 func streamParams(t *testing.T) StreamParams {
 	t.Helper()
-	tmpl := parseDoc(t, templates.EmulatorTemplates["claim.json"])
+	tmpl := parseDoc(t, fixture(t, "claim.json"))
 	return StreamParams{Template: tmpl, MinExpiry: time.Hour, Sealing: true}
 }
 
 func unboundTrigger(t *testing.T) *template.Template {
 	t.Helper()
 	var doc map[string]any
-	require.NoError(t, json.Unmarshal(templates.EmulatorTemplates["claim.json"], &doc))
+	require.NoError(t, json.Unmarshal(fixture(t, "claim.json"), &doc))
 	rule := doc["delegation"].(map[string]any)["trigger"].(map[string]any)["htlc"].(map[string]any)
 	delete(rule["capture"].(map[string]any), "receiver_program")
 	raw, err := json.Marshal(doc)
@@ -142,7 +186,7 @@ func spawnParams(t *testing.T) SpawnParams {
 	require.NoError(t, err)
 	output, err := hex.DecodeString(v.PkScript)
 	require.NoError(t, err)
-	tmpl := parseDoc(t, templates.EmulatorTemplates["claim.json"])
+	tmpl := parseDoc(t, fixture(t, "claim.json"))
 	return SpawnParams{
 		Stream: Stream{
 			ID:         7,
@@ -156,8 +200,9 @@ func spawnParams(t *testing.T) SpawnParams {
 			"terms": v.Preimage + v.ReceiverProgram + scriptNum(1000),
 		},
 		Now: time.Unix(1_800_000_000, 0),
-		Keys: template.Keys{
-			Operator: scalarKey(1), Emulator: scalarKey(3), BatchCosigner: scalarKey(99),
+		Signers: Signers{
+			Operator: scalarKey(1), Deprecated: []Signer{{Pubkey: scalarKey(3)}},
+			BatchCosigner: scalarKey(99),
 		},
 		Network: arklib.BitcoinRegTest,
 		Decrypt: func(ciphertext []byte) ([]byte, error) { return ciphertext, nil },

@@ -44,58 +44,15 @@ func forEmulator(txs []delegation.Tx, sources []*wire.MsgTx) (string, []string, 
 	return encoded[0], encoded[1:], nil
 }
 
-// boardingCommitment is the commitment transaction with the leaf and prevout of each boarding input
-// the intent spends, the only inputs the intent's signers sign.
+// arkd signs a boarding input of the commitment transaction only when it carries its leaf and
+// prevout.
 func boardingCommitment(in *execution.Intent, commitment string) (string, error) {
-	tx, err := withBoarding(in, commitment)
-	if err != nil {
-		return "", err
-	}
-	return tx.B64Encode()
-}
-
-// signCommitment merges what a remote signer signed of boardingCommitment, empty when it signed
-// none, and returns the result; empty when the intent spends no boarding input.
-func signCommitment(in *execution.Intent, commitment, remote string) (string, error) {
 	if in.Vtxos() == len(in.Tx.UnsignedTx.TxIn) {
 		return "", nil
 	}
-	tx, err := withBoarding(in, commitment)
-	if err != nil {
-		return "", err
-	}
-	if remote != "" {
-		signed, err := psbt.NewFromRawBytes(strings.NewReader(remote), true)
-		if err != nil {
-			return "", fmt.Errorf("signed commitment tx: %w", err)
-		}
-		mergeSignatures(tx, signed)
-	}
-	return tx.B64Encode()
-}
-
-func signForfeits(forfeits, signed []string) ([]string, error) {
-	out := make([]string, len(forfeits))
-	for i := range forfeits {
-		remote := forfeits[i]
-		if i < len(signed) {
-			remote = signed[i]
-		}
-		tx, err := merge(forfeits[i], remote)
-		if err != nil {
-			return nil, err
-		}
-		if out[i], err = tx.B64Encode(); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
-}
-
-func withBoarding(in *execution.Intent, commitment string) (*psbt.Packet, error) {
 	tx, err := psbt.NewFromRawBytes(strings.NewReader(commitment), true)
 	if err != nil {
-		return nil, fmt.Errorf("commitment tx: %w", err)
+		return "", fmt.Errorf("commitment tx: %w", err)
 	}
 	for i := range tx.Inputs {
 		tx.Inputs[i].TaprootLeafScript = nil
@@ -109,47 +66,13 @@ func withBoarding(in *execution.Intent, commitment string) (*psbt.Packet, error)
 			func(c *wire.TxIn) bool { return c.PreviousOutPoint == txin.PreviousOutPoint },
 		)
 		if j < 0 {
-			return nil, fmt.Errorf("commitment tx omits boarding input %s", txin.PreviousOutPoint)
+			return "", fmt.Errorf("commitment tx omits boarding input %s", txin.PreviousOutPoint)
 		}
 		tx.Inputs[j].TaprootLeafScript = in.Tx.Inputs[i].TaprootLeafScript
 		tx.Inputs[j].WitnessUtxo = in.Tx.Inputs[i].WitnessUtxo
 		if err := execution.CopyConditionWitness(tx, j, in.Tx, i); err != nil {
-			return nil, err
+			return "", err
 		}
 	}
-	return tx, nil
-}
-
-func merge(original, signed string) (*psbt.Packet, error) {
-	local, err := psbt.NewFromRawBytes(strings.NewReader(original), true)
-	if err != nil {
-		return nil, err
-	}
-	remote, err := psbt.NewFromRawBytes(strings.NewReader(signed), true)
-	if err != nil {
-		return nil, err
-	}
-	mergeSignatures(local, remote)
-	return local, nil
-}
-
-func mergeSignatures(original, signed *psbt.Packet) {
-	for i := range min(len(original.Inputs), len(signed.Inputs)) {
-		for _, sig := range signed.Inputs[i].TaprootScriptSpendSig {
-			if !hasSig(original.Inputs[i].TaprootScriptSpendSig, sig.XOnlyPubKey, sig.LeafHash) {
-				original.Inputs[i].TaprootScriptSpendSig = append(
-					original.Inputs[i].TaprootScriptSpendSig, sig,
-				)
-			}
-		}
-	}
-}
-
-func hasSig(sigs []*psbt.TaprootScriptSpendSig, xOnly, leafHash []byte) bool {
-	for _, s := range sigs {
-		if bytes.Equal(s.XOnlyPubKey, xOnly) && bytes.Equal(s.LeafHash, leafHash) {
-			return true
-		}
-	}
-	return false
+	return tx.B64Encode()
 }

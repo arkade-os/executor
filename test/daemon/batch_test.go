@@ -38,8 +38,6 @@ func TestRenewalGoesThroughARound(t *testing.T) {
 	require.Equal(
 		t, []string{"register", "confirm", "nonces", "signatures", "forfeits"}, d.Arkd.batchCalls(),
 	)
-	require.Equal(t, 1, d.Emu.Intents)
-	require.Equal(t, 1, d.Emu.Finalizations)
 
 	d.Arkd.HoldLanding(false)
 	require.Eventually(
@@ -316,7 +314,6 @@ func TestIntentFeeIsCapped(t *testing.T) {
 	require.Len(t, coins, 1)
 	require.Equal(t, outpoint, coins[0].Outpoint)
 	require.Equal(t, "present", coins[0].Status)
-	require.Equal(t, 1, d.Emu.Intents, "the emulator saw only the paying intent")
 	require.Equal(t, 1, d.Arkd.registeredCount(), "arkd saw only the paying intent")
 }
 

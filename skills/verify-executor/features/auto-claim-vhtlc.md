@@ -16,9 +16,10 @@ stream discovers it and creates the claim delegation without a separate wallet r
 skills/verify-executor/scripts/verify.sh e2e '^TestStreamClaim$'
 ```
 
-Read `test/e2e/swap_test.go`. The `claim` stream must discover the funding transaction and spawn
-its own child delegation without a separate wallet registration. It must pay the receiver
-10,000 sats, expose the expected preimage and record one succeeded attempt.
+Read `test/e2e/swap_test.go`. The test registers the stream of the fixture
+`pkg/template/testdata/claim.json`, which no daemon starts by itself. The stream must discover the
+funding transaction and spawn its own child delegation without a separate wallet registration. It
+must pay the receiver 10,000 sats, expose the expected preimage and record one succeeded attempt.
 
 For sealing or covenant changes:
 
@@ -69,6 +70,6 @@ skills/verify-executor/scripts/verify.sh daemon '^TestDefault(Onchain)?HTLCClaim
 
 ## Gotchas
 
-The default `claim` seals terms, not a bare preimage: the preimage, the receiver program and the
+The `claim` fixture seals terms, not a bare preimage: the preimage, the receiver program and the
 least amount. Use the packet/sealing helpers rather than fabricated
 preimages or directly inserted child rows. Keep test secrets in local evidence only.

@@ -49,7 +49,6 @@ type Info struct {
 	Network          string
 	BatchCosignerKey string
 	OperatorKey      string
-	EmulatorKey      string
 	SealingKey       string // empty without a sealing key
 }
 
@@ -58,8 +57,8 @@ type Service struct {
 	delegations delegation.DelegationRepository
 	streams     delegation.StreamRepository
 	indexer     ports.Indexer
-	keys        template.TriggerKeys // the public keys templates and triggers run under
-	sealing     *btcec.PrivateKey    // opens a template's secrets
+	signers     delegation.Signers
+	sealing     *btcec.PrivateKey // opens a template's secrets
 	network     arklib.Network
 	info        Info
 	limits      Limits
@@ -77,48 +76,43 @@ type Instance struct {
 	Delegation *delegation.Delegation
 	Template   *template.Instance
 	Type       template.Type
-	Disabled   bool // whether the template is switched off, by the operator or by its failures
+	// Disabled tells not to run it: its template is switched off, by the operator or by its
+	// failures, or arkd no longer accepts a signer key its contracts are built on.
+	Disabled bool
 }
 
 func NewService(
 	registry *registry.Service, delegations delegation.DelegationRepository,
-	streams delegation.StreamRepository, indexer ports.Indexer, batchCosigner *btcec.PublicKey,
-	sealing *btcec.PrivateKey, operator, emulator *btcec.PublicKey,
-	exitDelay arklib.RelativeLocktime, network arklib.Network, limits Limits,
+	streams delegation.StreamRepository, indexer ports.Indexer, signers delegation.Signers,
+	sealing *btcec.PrivateKey, network arklib.Network, limits Limits,
 ) *Service {
 	s := &Service{
 		registry:    registry,
 		delegations: delegations,
 		streams:     streams,
 		indexer:     indexer,
-		keys: template.TriggerKeys{
-			Keys: template.Keys{
-				Operator: operator, Emulator: emulator, BatchCosigner: batchCosigner,
-				ExitDelay: exitDelay,
-			},
-		},
-		sealing: sealing,
-		network: network,
-		limits:  limits,
-		changed: make(chan struct{}, 1),
+		signers:     signers,
+		sealing:     sealing,
+		network:     network,
+		limits:      limits,
+		changed:     make(chan struct{}, 1),
 	}
 	s.info = Info{
 		Network:          network.Name,
-		BatchCosignerKey: hex.EncodeToString(batchCosigner.SerializeCompressed()),
-		OperatorKey:      hex.EncodeToString(operator.SerializeCompressed()),
-	}
-	if emulator != nil {
-		s.info.EmulatorKey = hex.EncodeToString(emulator.SerializeCompressed())
+		BatchCosignerKey: hex.EncodeToString(signers.BatchCosigner.SerializeCompressed()),
+		OperatorKey:      hex.EncodeToString(signers.Operator.SerializeCompressed()),
 	}
 	if sealing != nil {
-		s.keys.Sealing = sealing.PubKey()
-		s.info.SealingKey = hex.EncodeToString(s.keys.Sealing.SerializeCompressed())
+		s.info.SealingKey = hex.EncodeToString(sealing.PubKey().SerializeCompressed())
 	}
 	return s
 }
 
+// RegisterDelegation binds a template to variables. addresses are the input addresses the client
+// derived, which name the signer keys of its contract; none asks for arkd's current signer key.
 func (s *Service) RegisterDelegation(
-	ctx context.Context, templateID string, variables map[string]string, expiresAt *time.Time,
+	ctx context.Context, templateID string, variables map[string]string, addresses []string,
+	expiresAt *time.Time,
 ) (*delegation.Delegation, error) {
 	tmpl, err := s.registry.Usable(ctx, templateID)
 	if err != nil {
@@ -128,7 +122,8 @@ func (s *Service) RegisterDelegation(
 	d, err := delegation.NewDelegation(delegation.DelegationParams{
 		Template: tmpl, Variables: variables, MaxVariablesBytes: s.limits.MaxVariablesBytes,
 		ExpiresAt: expiresAt, Now: time.Now(), MinExpiry: s.limits.MinDelegationExpiry,
-		Keys: s.keys.Keys, Decrypt: s.decryptFor(templateID), Network: s.network,
+		Signers: s.signers, Addresses: addresses, Decrypt: s.decryptFor(templateID),
+		Network: s.network,
 	})
 	if err != nil {
 		return nil, err
@@ -155,13 +150,14 @@ func (s *Service) Instance(ctx context.Context, id int64) (*Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	inst, err := d.Instantiate(tmpl, s.keys.Keys, s.decryptFor(d.TemplateID))
+	inst, keys, err := d.Instantiate(tmpl, s.signers, s.decryptFor(d.TemplateID))
 	if err != nil {
 		return nil, err
 	}
 	return &Instance{
 		Delegation: d, Template: inst, Type: tmpl.Type(),
-		Disabled: stored.Status != registrydomain.TemplateStatusActive,
+		Disabled: stored.Status != registrydomain.TemplateStatusActive ||
+			!s.signers.Accepts(keys, tmpl.Type(), time.Now()),
 	}, nil
 }
 
@@ -308,7 +304,7 @@ func (s *Service) add(
 	}()
 	s.addMu.Lock()
 	defer s.addMu.Unlock()
-	newest, err := s.delegations.GetByFingerprint(ctx, d.Fingerprint)
+	newest, err := s.delegations.GetByFingerprint(ctx, d.Fingerprint, d.Scripts())
 	switch {
 	case err == nil && newest.Status == delegation.StatusActive:
 		return newest, nil

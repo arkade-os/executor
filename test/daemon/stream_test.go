@@ -6,32 +6,33 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
 	"github.com/arkade-os/arkd/pkg/ark-lib/extension"
 	"github.com/arkade-os/arkd/pkg/ark-lib/txutils"
 	tpl "github.com/arkade-os/executor/pkg/template"
 	"github.com/arkade-os/executor/pkg/template/artifact"
 	"github.com/arkade-os/executor/pkg/template/packets"
 	"github.com/arkade-os/executor/templates"
+	"github.com/btcsuite/btcd/btcec/v2/schnorr"
 	"github.com/btcsuite/btcd/psbt/v2"
 	"github.com/btcsuite/btcd/wire/v2"
 	"github.com/stretchr/testify/require"
 )
 
-// the claim stream starts with the defaults and a streamed funding transaction gets its swap
-// claimed.
-func TestDefaultStreamSpawnsADelegationThatClaims(t *testing.T) {
-	d := Start(t, WithSealingKey, WithDefaultTemplates)
+func TestStreamSpawnsADelegationThatClaims(t *testing.T) {
+	d := Start(t, WithSealingKey)
+	templateID := startClaimStream(t, d)
 	st := streamsOf(t, d)
 	require.Len(t, st, 1)
 	require.Equal(t, "active", st[0].Status)
-	require.Equal(t, claimStreamTemplate(t, d), st[0].TemplateID)
-	waitStreaming(t, d)
+	require.Equal(t, templateID, st[0].TemplateID)
 
-	sw := newSwap(t, d, st[0].TemplateID)
+	sw := newSwap(t, d, templateID)
 	script, funding := fundingTx(t, d, sw, 10_000)
 	d.Arkd.Stream(funding)
 
@@ -43,6 +44,10 @@ func TestDefaultStreamSpawnsADelegationThatClaims(t *testing.T) {
 	d.Arkd.Fund(w.Inputs[0].Script, 10_000, time.Now().Add(time.Hour))
 	attempts := waitAttempts(t, d, w.ID, 1, "submitted")
 	require.Equal(t, "virtual", attempts[0].Kind)
+	require.Empty(t, attempts[0].Error)
+	require.Eventually(t, func() bool {
+		return slices.Equal(d.Arkd.finalized(), []string{attempts[0].Txid})
+	}, 5*time.Second, 20*time.Millisecond, "arkd signs for the emulator key its signer holds")
 	var raw []byte
 	require.NoError(
 		t,
@@ -54,6 +59,7 @@ func TestDefaultStreamSpawnsADelegationThatClaims(t *testing.T) {
 	require.Equal(
 		t, sw.receiverScript, ptx.UnsignedTx.TxOut[0].PkScript, "the claim pays the receiver",
 	)
+	require.Zero(t, failures(t, d, templateID))
 }
 
 func TestStreamKeepsThePreimageFromADecoy(t *testing.T) {
@@ -68,11 +74,10 @@ func TestStreamKeepsThePreimageFromADecoy(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			d := Start(
-				t, WithSealingKey, WithDefaultTemplates, WithTemplateMaxFailures(1),
+				t, WithSealingKey, WithTemplateMaxFailures(1),
 				WithRetryDelay(100*time.Millisecond),
 			)
-			waitStreaming(t, d)
-			streamed := claimStreamTemplate(t, d)
+			streamed := startClaimStream(t, d)
 			honest := newSwap(t, d, streamed)
 			decoy := honest
 			if tt.redirected {
@@ -116,9 +121,8 @@ func TestStreamKeepsThePreimageFromADecoy(t *testing.T) {
 }
 
 func TestStreamedTransactionsThatDoNotMatchSpawnNothing(t *testing.T) {
-	d := Start(t, WithSealingKey, WithDefaultTemplates)
-	waitStreaming(t, d)
-	sw := newSwap(t, d, claimStreamTemplate(t, d))
+	d := Start(t, WithSealingKey)
+	sw := newSwap(t, d, startClaimStream(t, d))
 	_, funding := fundingTx(t, d, sw, 10_000)
 	funding.UnsignedTx.TxOut[0].PkScript = append([]byte{0x51, 0x20}, make([]byte, 32)...)
 	d.Arkd.Stream(funding)
@@ -134,28 +138,37 @@ func TestStreamedTransactionsThatDoNotMatchSpawnNothing(t *testing.T) {
 	)
 }
 
-func TestDefaultStreamStartsOnceAndStaysCancelled(t *testing.T) {
-	d := Start(t, WithSealingKey, WithDefaultTemplates)
-	d = d.Restart(t, WithSealingKey, WithDefaultTemplates)
-	st := streamsOf(t, d)
-	require.Len(t, st, 1, "a restart registers it again as the same stream")
-
-	code, body := post(t, d.AdminURL+"/v1/admin/stream/"+st[0].ID+"/cancel", map[string]any{})
+func TestStreamOutlivesARestartAndStaysCancelled(t *testing.T) {
+	d := Start(t, WithSealingKey)
+	templateID := startClaimStream(t, d)
+	code, body := post(t, d.AdminURL+"/v1/admin/stream", map[string]any{"templateId": templateID})
 	require.Equal(t, http.StatusOK, code, string(body))
-	d = d.Restart(t, WithSealingKey, WithDefaultTemplates)
+	require.Len(t, streamsOf(t, d), 1, "registered again, it is the same stream")
+
+	d = d.Restart(t, WithSealingKey)
+	st := streamsOf(t, d)
+	require.Len(t, st, 1)
+	require.Equal(t, "active", st[0].Status)
+	waitStreaming(t, d)
+
+	code, body = post(t, d.AdminURL+"/v1/admin/stream/"+st[0].ID+"/cancel", map[string]any{})
+	require.Equal(t, http.StatusOK, code, string(body))
+	d = d.Restart(t, WithSealingKey)
 	st = streamsOf(t, d)
 	require.Len(t, st, 1)
 	require.Equal(t, "cancelled", st[0].Status)
 	require.Equal(t, 0, d.Arkd.Streaming(), "nothing reads the transactions")
 
-	code, body = post(
-		t, d.AdminURL+"/v1/admin/stream", map[string]any{"templateId": st[0].TemplateID},
-	)
+	code, body = post(t, d.AdminURL+"/v1/admin/stream", map[string]any{"templateId": templateID})
 	require.Equal(t, http.StatusPreconditionFailed, code, string(body))
 }
 
-func TestNoDefaultStreamWithoutAnSealingKey(t *testing.T) {
-	d := Start(t, WithDefaultTemplates)
+func TestStreamIsRefusedWithoutASealingKey(t *testing.T) {
+	d := Start(t)
+	code, body := post(
+		t, d.AdminURL+"/v1/admin/stream", map[string]any{"templateId": claimStreamTemplate(t, d)},
+	)
+	require.Equal(t, http.StatusPreconditionFailed, code, string(body))
 	require.Empty(t, streamsOf(t, d))
 }
 
@@ -182,9 +195,8 @@ func TestRegisterStreamOverREST(t *testing.T) {
 }
 
 func TestSpawnedDelegationsHaveTheirOwnCap(t *testing.T) {
-	d := Start(t, WithSealingKey, WithDefaultTemplates, WithMaxDelegations(1, 1))
-	waitStreaming(t, d)
-	streamed := claimStreamTemplate(t, d)
+	d := Start(t, WithSealingKey, WithMaxDelegations(1, 1))
+	streamed := startClaimStream(t, d)
 	_, first := fundingTx(t, d, newSwap(t, d, streamed), 10_000)
 	_, second := fundingTx(t, d, newSwap(t, d, streamed), 10_000)
 	d.Arkd.Stream(first)
@@ -206,11 +218,10 @@ func TestSpawnedDelegationsHaveTheirOwnCap(t *testing.T) {
 
 func TestSpawnedDelegationMakesRoomOnceItsCoinIsSpent(t *testing.T) {
 	d := Start(
-		t, WithSealingKey, WithDefaultTemplates, WithMaxDelegations(1, 1),
+		t, WithSealingKey, WithMaxDelegations(1, 1),
 		WithDelegationExpiry(24*time.Hour, 200*time.Millisecond, 0),
 	)
-	waitStreaming(t, d)
-	streamed := claimStreamTemplate(t, d)
+	streamed := startClaimStream(t, d)
 	_, first := fundingTx(t, d, newSwap(t, d, streamed), 10_000)
 	d.Arkd.Stream(first)
 	settled := waitDelegations(t, d, 1)[0]
@@ -230,9 +241,8 @@ func TestSpawnedDelegationMakesRoomOnceItsCoinIsSpent(t *testing.T) {
 }
 
 func TestPublicDelegationDoesNotTakeTheCoinOfASpawnedOne(t *testing.T) {
-	d := Start(t, WithSealingKey, WithDefaultTemplates)
-	waitStreaming(t, d)
-	sw := newSwap(t, d, claimStreamTemplate(t, d))
+	d := Start(t, WithSealingKey)
+	sw := newSwap(t, d, startClaimStream(t, d))
 	script, funding := fundingTx(t, d, sw, 10_000)
 
 	// the claim template without its trigger locks the same script, and the public delegation is
@@ -245,7 +255,7 @@ func TestPublicDelegationDoesNotTakeTheCoinOfASpawnedOne(t *testing.T) {
 		"receiver_program": sw.variables["receiver_program"],
 		"terms":            sw.sealTerms(t, d, public, sw.variables["receiver_program"], 1),
 	}
-	older := registerDelegationWith(t, d, public, vars)
+	older := registerDelegationWith(t, d, public, vars, arkAddress(t, d, script))
 	require.Equal(t, hex.EncodeToString(script), older.Inputs[0].Script)
 
 	d.Arkd.Stream(funding)
@@ -310,7 +320,7 @@ func TestRefundWaitsForTheTipToReachItsLocktime(t *testing.T) {
 			if tc.prepare != nil {
 				tc.prepare(d)
 			}
-			refund := registerDoc(t, d, fixture(t, "vhtlc_refund.json"))
+			refund := registerDoc(t, d, EmulatedByArkd(fixture(t, "vhtlc_refund.json")))
 			sw := newSwap(t, d, refund)
 			sw.variables["refund_locktime"] = ScriptNum(tc.locktime)
 			w := registerDelegationWith(t, d, refund, sw.variables)
@@ -389,11 +399,20 @@ func waitDelegations(t *testing.T, d *Daemon, n int) []delegation {
 	return list
 }
 
+func startClaimStream(t *testing.T, d *Daemon) string {
+	t.Helper()
+	id := claimStreamTemplate(t, d)
+	code, body := post(t, d.AdminURL+"/v1/admin/stream", map[string]any{"templateId": id})
+	require.Equal(t, http.StatusOK, code, string(body))
+	waitStreaming(t, d)
+	return id
+}
+
 func claimStreamTemplate(t *testing.T, d *Daemon) string {
 	t.Helper()
 	code, body := post(
 		t, d.AdminURL+"/v1/template",
-		map[string]string{"document": string(templates.EmulatorTemplates["claim.json"])},
+		map[string]string{"document": string(fixture(t, "claim.json"))},
 	)
 	require.Equal(t, http.StatusOK, code, string(body))
 	return decodeTemplate(t, body).ID
@@ -420,7 +439,7 @@ func registerUntriggeredClaim(t *testing.T, d *Daemon) string {
 func editClaim(t *testing.T, edit func(map[string]any)) []byte {
 	t.Helper()
 	var doc map[string]any
-	require.NoError(t, json.Unmarshal(templates.EmulatorTemplates["claim.json"], &doc))
+	require.NoError(t, json.Unmarshal(fixture(t, "claim.json"), &doc))
 	edit(doc)
 	raw, err := json.Marshal(doc)
 	require.NoError(t, err)
@@ -476,6 +495,17 @@ func fundingTx(t *testing.T, d *Daemon, sw swap, amount int64) ([]byte, *psbt.Pa
 	require.NoError(t, err)
 	ptx.Outputs[0].TaprootTapTree = tree
 	return inst.PkScript(0), ptx
+}
+
+func arkAddress(t *testing.T, d *Daemon, pkScript []byte) string {
+	t.Helper()
+	key, err := schnorr.ParsePubKey(pkScript[2:])
+	require.NoError(t, err)
+	addr, err := (&arklib.Address{
+		HRP: arklib.BitcoinRegTest.Addr, Signer: d.Operator, VtxoTapKey: key,
+	}).EncodeV0()
+	require.NoError(t, err)
+	return addr
 }
 
 func artifactDocs() map[string][]byte {
