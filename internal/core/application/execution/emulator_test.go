@@ -40,27 +40,7 @@ func TestForEmulator(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestSignForfeitsMergesTheEmulator(t *testing.T) {
-	operator := testKey(1)
-	forfeit := leafTx(t, operator.PubKey(), wire.OutPoint{Hash: [32]byte{1}})
-	forfeits := []string{mustEncode(t, forfeit)}
-
-	operatorSigned := leafTx(t, operator.PubKey(), wire.OutPoint{Hash: [32]byte{1}})
-	signWith(t, operatorSigned, operator)
-	signed, err := signForfeits(forfeits, []string{mustEncode(t, operatorSigned)})
-	require.NoError(t, err)
-	out, err := psbt.NewFromRawBytes(strings.NewReader(signed[0]), true)
-	require.NoError(t, err)
-	require.Len(t, out.Inputs[0].TaprootScriptSpendSig, 1)
-
-	unsigned, err := signForfeits(forfeits, forfeits)
-	require.NoError(t, err)
-	require.Equal(t, forfeits, unsigned, "unsigned forfeits pass through")
-	_, err = signForfeits(forfeits, []string{"nope"})
-	require.Error(t, err)
-}
-
-func TestSignCommitmentOfABoardingInput(t *testing.T) {
+func TestBoardingCommitment(t *testing.T) {
 	operator := testKey(1)
 	boarding := leafTx(t, operator.PubKey(), wire.OutPoint{Hash: [32]byte{1}})
 	preimage := wire.TxWitness{{1}}
@@ -68,56 +48,47 @@ func TestSignCommitmentOfABoardingInput(t *testing.T) {
 		t, txutils.SetArkPsbtField(boarding, 0, txutils.ConditionWitnessField, preimage),
 	)
 	in := &execution.Intent{Tx: boarding, Boarding: []bool{true}}
-	commitment := commitmentOf(t, boarding)
-
-	got, err := boardingCommitment(in, commitment)
-	require.NoError(t, err)
-	tx, err := psbt.NewFromRawBytes(strings.NewReader(got), true)
-	require.NoError(t, err)
-	require.Empty(t, tx.Inputs[0].TaprootLeafScript, "arkd's input is not ours to sign")
-	require.Equal(t, boarding.Inputs[0].TaprootLeafScript, tx.Inputs[1].TaprootLeafScript)
-	require.Equal(t, boarding.Inputs[0].WitnessUtxo, tx.Inputs[1].WitnessUtxo)
-	witness, err := txutils.GetArkPsbtConditionWitness(tx, 1)
-	require.NoError(t, err)
-	require.Equal(t, preimage, witness)
-
-	signWith(t, tx, operator)
-	remote := mustEncode(t, tx)
-	for signed, sigs := range map[string]int{remote: 1, "": 0} {
-		out, err := signCommitment(in, commitment, signed)
-		require.NoError(t, err)
-		merged, err := psbt.NewFromRawBytes(strings.NewReader(out), true)
-		require.NoError(t, err)
-		require.Empty(t, merged.Inputs[0].TaprootScriptSpendSig)
-		require.Len(t, merged.Inputs[1].TaprootScriptSpendSig, sigs)
-	}
-
-	_, err = signCommitment(in, commitment, "nope")
-	require.ErrorContains(t, err, "signed commitment tx")
-	_, err = signCommitment(in, "nope", "")
-	require.ErrorContains(t, err, "commitment tx")
+	vtxo := leafTx(t, operator.PubKey(), wire.OutPoint{Hash: [32]byte{2}})
 	other := leafTx(t, operator.PubKey(), wire.OutPoint{Hash: [32]byte{9}})
-	_, err = boardingCommitment(in, mustEncode(t, other))
-	require.ErrorContains(t, err, "omits boarding input")
-}
 
-func TestSignCommitmentWithoutBoardingInputs(t *testing.T) {
-	vtxo := leafTx(t, testKey(1).PubKey(), wire.OutPoint{Hash: [32]byte{1}})
-	in := &execution.Intent{Tx: vtxo, Boarding: []bool{false}}
-	out, err := signCommitment(in, commitmentOf(t, vtxo), "")
-	require.NoError(t, err)
-	require.Empty(t, out, "nothing to sign")
-}
+	t.Run("carries the leaf, prevout and condition of the boarding input", func(t *testing.T) {
+		got, err := boardingCommitment(in, commitmentOf(t, boarding))
+		require.NoError(t, err)
+		tx, err := psbt.NewFromRawBytes(strings.NewReader(got), true)
+		require.NoError(t, err)
+		require.Empty(t, tx.Inputs[0].TaprootLeafScript, "arkd's input is not the intent's")
+		require.Equal(t, boarding.Inputs[0].TaprootLeafScript, tx.Inputs[1].TaprootLeafScript)
+		require.Equal(t, boarding.Inputs[0].WitnessUtxo, tx.Inputs[1].WitnessUtxo)
+		witness, err := txutils.GetArkPsbtConditionWitness(tx, 1)
+		require.NoError(t, err)
+		require.Equal(t, preimage, witness)
+	})
 
-func TestMergeAddsSignaturesOnce(t *testing.T) {
-	key := testKey(1)
-	local := leafTx(t, key.PubKey(), wire.OutPoint{Hash: [32]byte{1}})
-	remote := leafTx(t, key.PubKey(), wire.OutPoint{Hash: [32]byte{1}})
-	signWith(t, remote, key)
-	mergeSignatures(local, remote)
-	require.Len(t, local.Inputs[0].TaprootScriptSpendSig, 1)
-	mergeSignatures(local, remote)
-	require.Len(t, local.Inputs[0].TaprootScriptSpendSig, 1, "merging twice adds nothing")
+	t.Run("is empty for an intent without a boarding input", func(t *testing.T) {
+		got, err := boardingCommitment(
+			&execution.Intent{Tx: vtxo, Boarding: []bool{false}}, commitmentOf(t, vtxo),
+		)
+		require.NoError(t, err)
+		require.Empty(t, got)
+	})
+
+	fixtures := []struct {
+		name       string
+		commitment string
+		want       string
+	}{
+		{name: "not a psbt", commitment: "nope", want: "commitment tx"},
+		{
+			name:       "a commitment without the boarding input",
+			commitment: mustEncode(t, other), want: "omits boarding input",
+		},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			_, err := boardingCommitment(in, f.commitment)
+			require.ErrorContains(t, err, f.want)
+		})
+	}
 }
 
 // leafTx spends prev, a one-leaf taproot output whose leaf is <key> OP_CHECKSIG.
@@ -182,35 +153,4 @@ func testKey(scalar uint32) *btcec.PrivateKey {
 	var s btcec.ModNScalar
 	s.SetInt(scalar)
 	return btcec.PrivKeyFromScalar(&s)
-}
-
-// signWith adds key's signature to every input whose leaf pushes its x-only key.
-func signWith(t *testing.T, tx *psbt.Packet, key *btcec.PrivateKey) {
-	t.Helper()
-	prevouts := map[wire.OutPoint]*wire.TxOut{}
-	for i, in := range tx.Inputs {
-		prevouts[tx.UnsignedTx.TxIn[i].PreviousOutPoint] = in.WitnessUtxo
-	}
-	fetcher := txscript.NewMultiPrevOutFetcher(prevouts)
-	hashes := txscript.NewTxSigHashes(tx.UnsignedTx, fetcher)
-	xOnly := schnorr.SerializePubKey(key.PubKey())
-	for i := range tx.Inputs {
-		in := &tx.Inputs[i]
-		if len(in.TaprootLeafScript) == 0 ||
-			!bytes.Contains(in.TaprootLeafScript[0].Script, xOnly) {
-			continue
-		}
-		leaf := txscript.NewBaseTapLeaf(in.TaprootLeafScript[0].Script)
-		sighash, err := txscript.CalcTapscriptSignaturehash(
-			hashes, txscript.SigHashDefault, tx.UnsignedTx, i, fetcher, leaf,
-		)
-		require.NoError(t, err)
-		sig, err := schnorr.Sign(key, sighash)
-		require.NoError(t, err)
-		hash := leaf.TapHash()
-		in.TaprootScriptSpendSig = append(in.TaprootScriptSpendSig, &psbt.TaprootScriptSpendSig{
-			XOnlyPubKey: xOnly, LeafHash: hash[:], Signature: sig.Serialize(),
-			SigHash: txscript.SigHashDefault,
-		})
-	}
 }

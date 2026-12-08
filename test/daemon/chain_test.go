@@ -127,8 +127,6 @@ func TestBoardingInputBoardsThenRenews(t *testing.T) {
 	require.Equal(
 		t, "spent", coinsOf(t, d, board.ID)[0].Status, "the commitment spent the boarding input",
 	)
-	require.Equal(t, 1, d.Emu.Intents)
-	require.Equal(t, 1, d.Emu.Finalizations)
 
 	require.Eventually(
 		t, func() bool { return len(coinsOf(t, d, renewal.ID)) > 0 }, 5*time.Second,

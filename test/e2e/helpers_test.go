@@ -24,7 +24,6 @@ import (
 	walletidentity "github.com/arkade-os/arkd/pkg/client-wallet/identity"
 	inmemorystore "github.com/arkade-os/arkd/pkg/client-wallet/identity/store/inmemory"
 	walletstore "github.com/arkade-os/arkd/pkg/client-wallet/store/inmemory"
-	wallettypes "github.com/arkade-os/arkd/pkg/client-wallet/types"
 	executorv1 "github.com/arkade-os/executor/api-spec/protobuf/gen/executor/v1"
 	template "github.com/arkade-os/executor/pkg/template"
 	"github.com/arkade-os/executor/pkg/template/artifact"
@@ -391,15 +390,6 @@ func (w testWallet) SendOffChain(
 	return res.Txid, nil
 }
 
-// onchainTotal includes boarding funds still inside their exit delay.
-func onchainTotal(b *wallettypes.Balance) uint64 {
-	total := b.OnchainBalance.SpendableAmount
-	for _, l := range b.OnchainBalance.LockedAmount {
-		total += l.Amount
-	}
-	return total
-}
-
 func fundedWallet(t *testing.T) testWallet {
 	t.Helper()
 	ctx := t.Context()
@@ -426,10 +416,15 @@ func fundedWallet(t *testing.T) testWallet {
 	require.NoError(t, err)
 	faucet(t, boarding.Address, 100_000)
 
+	var utxos []struct {
+		Status struct {
+			Confirmed bool `json:"confirmed"`
+		} `json:"status"`
+	}
 	require.Eventually(t, func() bool {
-		balance, err := wallet.Balance(ctx)
-		return err == nil && onchainTotal(balance) > 0
-	}, 30*time.Second, 500*time.Millisecond, "boarding utxo not detected")
+		getJSON(t, explorerURL+"/address/"+boarding.Address+"/utxo", &utxos)
+		return len(utxos) == 1 && utxos[0].Status.Confirmed
+	}, 30*time.Second, 500*time.Millisecond, "boarding utxo not confirmed")
 
 	_, err = wallet.Settle(ctx)
 	require.NoError(t, err)

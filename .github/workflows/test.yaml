@@ -8,9 +8,6 @@ on:
     branches:
       - '*'
 
-env:
-  EMULATOR_VERSION: v0.0.10
-
 jobs:
   unit:
     name: unit
@@ -89,7 +86,7 @@ jobs:
         run: |
           mkdir -p logs
           mv e2e.log logs/executord.log || true
-          for c in arkd arkd-wallet emulator nbxplorer executor-pg; do
+          for c in arkd arkd-wallet arkd-signer nbxplorer executor-pg; do
             docker logs "$c" > "logs/$c.log" 2>&1 || true
           done
 

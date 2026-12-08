@@ -100,12 +100,10 @@ func TestRegisterStreamErrors(t *testing.T) {
 func testStreamAdmin(t *testing.T) (*Admin, string) {
 	t.Helper()
 	reg := testService(t, 10)
-	operator, emulator, batchCosigner := testKeys(t)
 	sealing, err := btcec.NewPrivateKey()
 	require.NoError(t, err)
 	svc := delegationapp.NewService(
-		reg, newDelegations(), newStreams(), nil, batchCosigner.PubKey(), sealing,
-		operator.PubKey(), emulator.PubKey(), testExitDelay, arklib.BitcoinRegTest,
+		reg, newDelegations(), newStreams(), nil, testSigners(t), sealing, arklib.BitcoinRegTest,
 		delegationapp.Limits{MinDelegationExpiry: time.Hour},
 	)
 	stored, err := reg.RegisterTemplate(t.Context(), []byte(testTemplateDocument(t, "claim.json")))

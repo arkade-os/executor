@@ -7,7 +7,7 @@ import (
 	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
 	"github.com/arkade-os/arkd/pkg/ark-lib/arkfee"
 	"github.com/arkade-os/arkd/pkg/ark-lib/tree"
-	"github.com/arkade-os/executor/internal/core/domain/execution"
+	"github.com/arkade-os/executor/internal/core/domain/delegation"
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/psbt/v2"
 )
@@ -15,6 +15,7 @@ import (
 type ArkInfo struct {
 	Network             arklib.Network
 	SignerPubkey        *btcec.PublicKey
+	DeprecatedSigners   []delegation.Signer
 	ForfeitPubkey       *btcec.PublicKey
 	ForfeitOutputScript []byte // where forfeits pay
 	Dust                uint64
@@ -109,26 +110,15 @@ type Database interface {
 	Ping(ctx context.Context) error
 }
 
-type EmulatorInfo struct {
-	SignerPubkey *btcec.PublicKey
-}
-
-// Emulator cosigns what a covenant allows.
+// Emulator is arkd's signer running the covenant of what it is asked to sign.
 type Emulator interface {
-	Info(ctx context.Context) (EmulatorInfo, error)
-	// SubmitTx cosigns an offchain transaction and its checkpoints, given base64 psbts.
+	// SubmitTx has an offchain transaction and its checkpoints cosigned and finalized, given
+	// base64 psbts.
 	SubmitTx(
 		ctx context.Context, tx string, checkpoints []string,
 	) (signedTx string, signedCheckpoints []string, err error)
-	// SubmitOnchainTx cosigns a bitcoin transaction, given a base64 psbt. broadcast tells the
-	// emulator sent it to the network itself, signedTx is then empty.
-	SubmitOnchainTx(ctx context.Context, tx string) (signedTx string, broadcast bool, err error)
-	// SubmitIntent cosigns the proof of an intent.
-	SubmitIntent(ctx context.Context, in execution.Intent) (signedProof string, err error)
-	// SubmitFinalization cosigns the forfeits of an intent once its batch is validated.
-	SubmitFinalization(
-		ctx context.Context, in execution.Intent, forfeits []string, connectorTree tree.FlatTxTree, commitmentTx string,
-	) (signedForfeits []string, signedCommitmentTx string, err error)
+	// SubmitOnchainTx has a bitcoin transaction cosigned and broadcast, given a base64 psbt.
+	SubmitOnchainTx(ctx context.Context, tx string) error
 }
 
 func (BatchStarted) batchEvent()         {}

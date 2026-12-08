@@ -64,7 +64,10 @@ WHERE EXISTS (
 ORDER BY (status = 'active') DESC, delegations.id DESC LIMIT 1;
 
 -- name: SelectDelegationByFingerprint :one
-SELECT * FROM delegations WHERE fingerprint = @fingerprint ORDER BY id DESC LIMIT 1;
+SELECT * FROM delegations
+WHERE fingerprint = @fingerprint
+  AND jsonb_path_query_array(inputs, '$[*].Script') = @scripts::jsonb
+ORDER BY id DESC LIMIT 1;
 
 -- name: CountActiveDelegations :one
 SELECT COUNT(*) FILTER (WHERE stream_id IS NULL) AS clients, COUNT(*) FILTER (WHERE stream_id IS NOT NULL) AS spawned

@@ -7,10 +7,8 @@ import (
 	"strings"
 
 	"github.com/arkade-os/arkd/pkg/ark-lib/script"
-	"github.com/arkade-os/arkd/pkg/ark-lib/tree"
 	"github.com/arkade-os/arkd/pkg/ark-lib/txutils"
 	"github.com/arkade-os/emulator/pkg/arkade"
-	"github.com/arkade-os/executor/internal/core/domain/execution"
 	"github.com/arkade-os/executor/internal/core/ports"
 	"github.com/btcsuite/btcd/psbt/v2"
 )
@@ -23,14 +21,6 @@ type Emulator struct {
 
 func NewEmulator(ark ports.Signer) *Emulator {
 	return &Emulator{ark: ark}
-}
-
-func (e *Emulator) Info(ctx context.Context) (ports.EmulatorInfo, error) {
-	info, err := e.ark.Info(ctx)
-	if err != nil {
-		return ports.EmulatorInfo{}, err
-	}
-	return ports.EmulatorInfo{SignerPubkey: info.SignerPubkey}, nil
 }
 
 // SubmitTx submits and finalizes: arkd's signatures are the only ones the checkpoints need, and
@@ -51,28 +41,14 @@ func (e *Emulator) SubmitTx(
 	return signedTx, signedCheckpoints, nil
 }
 
-func (e *Emulator) SubmitOnchainTx(ctx context.Context, tx string) (string, bool, error) {
+// SubmitOnchainTx has arkd cosign the transaction, which it then broadcasts itself.
+func (e *Emulator) SubmitOnchainTx(ctx context.Context, tx string) error {
 	tx, err := withoutPrevoutTxs(tx)
 	if err != nil {
-		return "", false, err
+		return err
 	}
-	if _, err := e.ark.CosignOnchainTx(ctx, tx); err != nil {
-		return "", false, err
-	}
-	return "", true, nil
-}
-
-// SubmitIntent leaves the proof as is: arkd signs it when the intent is registered.
-func (e *Emulator) SubmitIntent(_ context.Context, in execution.Intent) (string, error) {
-	return in.Proof, nil
-}
-
-// SubmitFinalization leaves the forfeits and the commitment as they are: arkd signs them when
-// they are submitted.
-func (e *Emulator) SubmitFinalization(
-	_ context.Context, _ execution.Intent, forfeits []string, _ tree.FlatTxTree, _ string,
-) ([]string, string, error) {
-	return forfeits, "", nil
+	_, err = e.ark.CosignOnchainTx(ctx, tx)
+	return err
 }
 
 // arkd attaches the transaction funding each input itself, and its signer refuses a psbt holding

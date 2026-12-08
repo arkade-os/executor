@@ -199,11 +199,11 @@ func (r *delegations) GetByAddress(
 }
 
 func (r *delegations) GetByFingerprint(
-	_ context.Context, fingerprint string,
+	_ context.Context, fingerprint string, scripts []string,
 ) (*delegation.Delegation, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if i := r.newest(fingerprint); i >= 0 {
+	if i := r.newest(fingerprint, scripts); i >= 0 {
 		v := r.rows[i]
 		return &v, nil
 	}
@@ -317,9 +317,9 @@ func (r *delegations) PruneIdle(_ context.Context, before time.Time) (int64, err
 	return n, nil
 }
 
-func (r *delegations) newest(fingerprint string) int {
+func (r *delegations) newest(fingerprint string, scripts []string) int {
 	for i := len(r.rows) - 1; i >= 0; i-- {
-		if r.rows[i].Fingerprint == fingerprint {
+		if r.rows[i].Fingerprint == fingerprint && slices.Equal(r.rows[i].Scripts(), scripts) {
 			return i
 		}
 	}

@@ -129,7 +129,7 @@
         "tags": [
           "ExecutorService"
         ],
-        "description": "RegisterDelegation binds a template to variables. The daemon acts on coins landing at the\ntemplate's input addresses until expires_at. Registering an active delegation again returns it\nunchanged.",
+        "description": "RegisterDelegation binds a template to variables. The daemon acts on coins landing at the\ntemplate's input addresses until expires_at. Registering an active delegation again returns it\nunchanged. The contracts are built on the operator's current signer key.",
         "operationId": "ExecutorService_RegisterDelegation",
         "requestBody": {
           "content": {
@@ -496,10 +496,6 @@
           "batchCosignerPubkey": {
             "type": "string",
             "description": "batch_cosigner_pubkey is the daemon's own compressed key, which cosigns arkd's batch trees."
-          },
-          "emulatorPubkey": {
-            "type": "string",
-            "description": "emulator_pubkey merges into operator_pubkey once arkd's signer runs the arkade contracts."
           },
           "network": {
             "type": "string"

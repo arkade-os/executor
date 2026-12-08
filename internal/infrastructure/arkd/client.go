@@ -17,6 +17,7 @@ import (
 	clientlib "github.com/arkade-os/arkd/pkg/client-lib"
 	"github.com/arkade-os/arkd/pkg/client-lib/client"
 	"github.com/arkade-os/arkd/pkg/client-lib/indexer"
+	"github.com/arkade-os/executor/internal/core/domain/delegation"
 	"github.com/arkade-os/executor/internal/core/ports"
 	"github.com/btcsuite/btcd/address/v2"
 	"github.com/btcsuite/btcd/btcec/v2"
@@ -83,6 +84,10 @@ func (c *Client) Info(ctx context.Context) (ports.ArkInfo, error) {
 	if err != nil {
 		return ports.ArkInfo{}, fmt.Errorf("arkd signer key: %w", err)
 	}
+	deprecated, err := deprecatedSigners(info.DeprecatedSignerPubKeys)
+	if err != nil {
+		return ports.ArkInfo{}, err
+	}
 	forfeit, err := parseKey(info.ForfeitPubKey)
 	if err != nil {
 		return ports.ArkInfo{}, fmt.Errorf("arkd forfeit key: %w", err)
@@ -108,6 +113,7 @@ func (c *Client) Info(ctx context.Context) (ports.ArkInfo, error) {
 			info.Network,
 		),
 		SignerPubkey:        signer,
+		DeprecatedSigners:   deprecated,
 		ForfeitPubkey:       forfeit,
 		ForfeitOutputScript: forfeitScript,
 		Dust:                info.Dust,
@@ -280,6 +286,23 @@ func toOutput(v clientlib.Vtxo) ports.Output {
 		o.SpentBy = cmp.Or(v.SettledBy, v.ArkTxid, v.SpentBy)
 	}
 	return o
+}
+
+// deprecatedSigners reads arkd's cutoff dates: unix seconds, zero for a key it never refuses.
+func deprecatedSigners(keys []clientlib.DeprecatedSignerInfo) ([]delegation.Signer, error) {
+	out := make([]delegation.Signer, 0, len(keys))
+	for _, k := range keys {
+		pubkey, err := parseKey(k.PubKey)
+		if err != nil {
+			return nil, fmt.Errorf("arkd deprecated signer key %q: %w", k.PubKey, err)
+		}
+		signer := delegation.Signer{Pubkey: pubkey}
+		if k.CutoffDate > 0 {
+			signer.Cutoff = time.Unix(k.CutoffDate, 0)
+		}
+		out = append(out, signer)
+	}
+	return out, nil
 }
 
 func parseKey(s string) (*btcec.PublicKey, error) {

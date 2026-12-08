@@ -180,7 +180,7 @@ func TestGetDelegationErrors(t *testing.T) {
 
 func TestGetInfo(t *testing.T) {
 	h := testHandler(t, 0)
-	operator, emulator, batchCosigner := testKeys(t)
+	operator, _, batchCosigner := testKeys(t)
 	info, err := h.GetInfo(t.Context(), &executorv1.GetInfoRequest{})
 	require.NoError(t, err)
 	require.Equal(t, "test", info.GetVersion())
@@ -192,9 +192,6 @@ func TestGetInfo(t *testing.T) {
 	)
 	require.Equal(
 		t, hex.EncodeToString(operator.PubKey().SerializeCompressed()), info.GetOperatorPubkey(),
-	)
-	require.Equal(
-		t, hex.EncodeToString(emulator.PubKey().SerializeCompressed()), info.GetEmulatorPubkey(),
 	)
 	require.Empty(t, info.GetSealingPubkey())
 }

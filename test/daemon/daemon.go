@@ -1,5 +1,5 @@
-// Package daemon boots executord in-process against the real postgres, with stand-ins for arkd,
-// electrum and the emulator; it is the gate every slice passes.
+// Package daemon boots executord in-process against the real postgres, with stand-ins for arkd and
+// electrum; it is the gate every slice passes.
 package daemon
 
 import (
@@ -38,7 +38,6 @@ type Daemon struct {
 	BatchCosigner *btcec.PublicKey
 	Arkd          *ark
 	Chain         *chain
-	Emu           *emulator
 	dsn           string
 	stop          func()
 }
@@ -49,10 +48,7 @@ func Start(t *testing.T, opts ...func(*config.Config)) *Daemon {
 	dsn := DatabaseURL()
 	standin, chain := newArk(), newChain()
 	standin.chain = chain
-	return boot(
-		t, dsn, ResetDatabase(t, dsn), standin, chain,
-		&emulator{signer: newKey(3).PubKey(), key: newKey(3), ark: standin}, opts,
-	)
+	return boot(t, dsn, ResetDatabase(t, dsn), standin, chain, opts)
 }
 
 func DatabaseURL() string {
@@ -85,10 +81,10 @@ func (d *Daemon) Restart(t *testing.T, opts ...func(*config.Config)) *Daemon {
 	d.stop()
 	d.Arkd.mu.Lock()
 	d.Arkd.SubscriptionSizes, d.Arkd.VtxosChunks, d.Arkd.VtxosAfter = nil, nil, nil
-	d.Arkd.Submitted, d.Arkd.Finalized = nil, nil
+	d.Arkd.Submitted, d.Arkd.Finalized, d.Arkd.Cosigned = nil, nil, nil
 	d.Arkd.mu.Unlock()
 	d.Chain.ResetCalls()
-	return boot(t, d.dsn, d.DB, d.Arkd, d.Chain, d.Emu, opts)
+	return boot(t, d.dsn, d.DB, d.Arkd, d.Chain, opts)
 }
 
 // WithRetryDelay is how long the coins of a failed attempt wait before another.
@@ -115,7 +111,7 @@ func WithTemplateMaxFailures(n int) func(*config.Config) {
 // WithSealingKey lets templates with secrets be registered.
 func WithSealingKey(c *config.Config) { c.SealingKey = newKey(9) }
 
-// WithDefaultTemplates registers the daemon's own templates and starts their streams.
+// WithDefaultTemplates registers the daemon's own templates.
 func WithDefaultTemplates(c *config.Config) { c.DefaultTemplates = true }
 
 // WithMaxDelegations caps the active delegations clients register and, apart from them, the ones
@@ -131,8 +127,6 @@ func WithDelegationExpiry(min, interval, pruneAfter time.Duration) func(*config.
 		c.MinDelegationExpiry, c.ExpiryInterval, c.PruneAfter = min, interval, pruneAfter
 	}
 }
-
-func WithoutEmulator(c *config.Config) { c.Emulator = nil }
 
 func WithVtxosDelay(d time.Duration) func(*config.Config) {
 	return func(c *config.Config) { c.Ark.(*ark).vtxosDelay = d }
@@ -195,26 +189,22 @@ func EmulatedByArkd(doc []byte) []byte {
 }
 
 func boot(
-	t *testing.T, dsn string, db *sql.DB, standin *ark, chain *chain, emu *emulator,
-	opts []func(*config.Config),
+	t *testing.T, dsn string, db *sql.DB, standin *ark, chain *chain, opts []func(*config.Config),
 ) *Daemon {
 	t.Helper()
-	operator, batchCosigner := newKey(1), newKey(4)
+	batchCosigner := newKey(4)
 	cfg := config.Default()
 	cfg.Version, cfg.DatabaseURL, cfg.Port, cfg.AdminPort = "test", dsn, FreePort(t), FreePort(t)
 	cfg.MaxDelegations, cfg.PruneAfter, cfg.PublicRateLimit, cfg.DefaultTemplates = 1000, 0, 0, false
-	cfg.BatchCosignerKey, cfg.Ark, cfg.Indexer, cfg.Chain, cfg.Emulator = batchCosigner, standin, arkd.NewIndexer(
-		standin,
-		standin,
-	), chain, emu
+	cfg.BatchCosignerKey, cfg.Ark, cfg.Chain = batchCosigner, standin, chain
+	cfg.Indexer = arkd.NewIndexer(standin, standin)
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-	emulatorKey := emu.signer
-	if cfg.Emulator == nil {
-		emulatorKey = nil
-	}
 	standin.once.Do(func() { go standin.runSessions(t.Context()) })
+	standin.mu.Lock()
+	operator := standin.operator.PubKey()
+	standin.mu.Unlock()
 	d, err := config.NewDaemon(context.Background(), cfg)
 	require.NoError(t, err)
 	go func() { _ = d.Server.Serve() }()
@@ -229,12 +219,11 @@ func boot(
 		RestURL:       "http://127.0.0.1:" + strconv.Itoa(cfg.Port),
 		AdminURL:      "http://127.0.0.1:" + strconv.Itoa(cfg.AdminPort),
 		DB:            db,
-		Operator:      operator.PubKey(),
-		Emulator:      emulatorKey,
+		Operator:      operator,
+		Emulator:      retiredEmulator.PubKey(),
 		BatchCosigner: batchCosigner.PubKey(),
 		Arkd:          standin,
 		Chain:         chain,
-		Emu:           emu,
 		dsn:           dsn,
 		stop:          d.Stop,
 	}

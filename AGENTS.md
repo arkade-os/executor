@@ -1,21 +1,22 @@
 # AGENTS.md
 
-executord renews Arkade VTXOs and boards bitcoin while their owner is offline. A wallet registers
-a delegation on the addresses of its template inputs; every spend is co-signed only if it satisfies
-the template's covenant, by arkd's signer for a leaf naming `<OPERATOR_KEY:fn>` or by a standalone
-[emulator](https://github.com/arkade-os/emulator) for a leaf naming `<EMULATOR_KEY:fn>`. One daemon
-serves both behind `ports.Emulator`, a router choosing by the leaf a transaction spends: keep the
-application free of branches on which one signs. The default templates are registered at startup:
-`renew`, `board` (non-interactive boarding), `htlc` and `htlc_onchain` (the receiver's claim of an
-HTLC, virtual or onchain) from [`templates/`](templates) for arkd and, when `EXECUTOR_EMULATOR_URL`
-is set, those in [`templates/emulator/`](templates/emulator) for the standalone emulator, the VHTLC
-claim stream `claim` among them. An onchain template is registered by its document like any other:
-the daemon watches its input addresses, and arkd cosigns and broadcasts the spend or the standalone
-emulator cosigns it and the daemon broadcasts. Port 7080 is the public API, 7081 the admin API and
-UI: keep it private. Treat signing, forfeit, sweep and fee code as code that moves money. When your
-Ark knowledge disagrees with the repo, trust the code but if you think the code is buggy and
-conflicts with repo intentions then ask a human. For terms like VTXO, batch, intent, forfeit or
-boarding, see the [Arkade glossary](https://docs.arkadeos.com/learn/glossary).
+executord renews Arkade VTXOs and boards bitcoin while their owner is offline. A wallet registers a
+delegation on the addresses of its template inputs; every spend is co-signed only if it satisfies
+the template's covenant, by arkd's signer behind `ports.Emulator`: a leaf names its key tweaked by
+the covenant, `<OPERATOR_KEY:fn>`. arkd's signer also signs with the keys it rotated away from, each
+until its cutoff, the key of the retired standalone
+[emulator](https://github.com/arkade-os/emulator) among them, which a leaf names
+`<EMULATOR_KEY:fn>`: `delegation.Signers` finds the keys a stored script was built on, and nothing
+new is built on the emulator's. The default templates are registered at startup: `renew`, `board`
+(non-interactive boarding), `htlc` and `htlc_onchain` (the receiver's claim of an HTLC, virtual or
+onchain) from [`templates/`](templates). Those of the retired emulator in
+[`templates/emulator/`](templates/emulator) are no longer registered: the instances that hold them
+keep serving them. An onchain template is registered by its document like any other: the daemon
+watches its input addresses, and arkd cosigns and broadcasts the spend. Port 7080 is the public API,
+7081 the admin API and UI: keep it private. Treat signing, forfeit, sweep and fee code as code that
+moves money. When your Ark knowledge disagrees with the repo, trust the code but if you think the
+code is buggy and conflicts with repo intentions then ask a human. For terms like VTXO, batch,
+intent, forfeit or boarding, see the [Arkade glossary](https://docs.arkadeos.com/learn/glossary).
 
 ## Repository layout
 
@@ -30,12 +31,12 @@ internal/core/application/   business logic (delegation, execution, registry, he
                              domain and ports from internal/, anything else from pkg/ or
                              external deps
 internal/core/ports/         interfaces the application uses (chain, indexer, signer...)
-internal/infrastructure/     implementations of ports, one folder per dependency (arkd, emulator,
-                             electrum, postgres); arkd also implements the emulator port
+internal/infrastructure/     implementations of ports, one folder per dependency (arkd, electrum,
+                             postgres); arkd implements the emulator port
 internal/interface/grpc/     gRPC handlers, also served as REST, plus the admin web UI in web/
 pkg/template/                the template engine (artifacts, covenants, ECIES sealing), own go.mod
-templates/                   the default templates, embedded and registered at startup: arkd's,
-                             and a standalone emulator's in emulator/
+templates/                   the default templates, embedded and registered at startup; those of
+                             the retired standalone emulator in emulator/, which are not
 test/                        daemon, e2e and scale suites against the regtest stack
 scripts/                     regtest-init.sh
 ```

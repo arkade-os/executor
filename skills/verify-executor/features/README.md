@@ -19,7 +19,6 @@ and report the boarding and renewal outcomes separately.
 Coverage is per journey and surface. Passing one registration route does not verify boarding,
 gRPC parity, or the browser; passing daemon stand-ins does not verify external integration; the
 `standalone` smoke in the operator entry does not verify a delegation journey.
-The templates registered at startup are `renew`, `board`, `htlc` and the onchain `htlc_onchain`,
-plus the standalone emulator's `renew`, `board` and `claim` when `EXECUTOR_EMULATOR_URL` is set. An
-onchain template registered by its document is watched and signed like the default one; the daemon
-onchain tests use stand-ins for arkd, Electrum and the emulator.
+The templates registered at startup are `renew`, `board`, `htlc` and the onchain `htlc_onchain`.
+An onchain template registered by its document is watched and signed like the default one; the
+daemon onchain tests use stand-ins for arkd and Electrum.

@@ -1502,7 +1502,7 @@ func (x *GetHealthResponse) GetEntries() []*HealthEntry {
 	return nil
 }
 
-// HealthEntry is what one dependency answers: db, arkd, electrum, emulator or loop.
+// HealthEntry is what one dependency answers: db, arkd, electrum or loop.
 type HealthEntry struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Name    string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`

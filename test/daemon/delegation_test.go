@@ -173,7 +173,6 @@ func TestGetInfoOverREST(t *testing.T) {
 		Network             string `json:"network"`
 		BatchCosignerPubkey string `json:"batchCosignerPubkey"`
 		OperatorPubkey      string `json:"operatorPubkey"`
-		EmulatorPubkey      string `json:"emulatorPubkey"`
 		SealingPubkey       string `json:"sealingPubkey"`
 	}
 	require.NoError(t, json.Unmarshal(body, &info))
@@ -183,7 +182,7 @@ func TestGetInfoOverREST(t *testing.T) {
 		t, hex.EncodeToString(d.BatchCosigner.SerializeCompressed()), info.BatchCosignerPubkey,
 	)
 	require.Equal(t, hex.EncodeToString(d.Operator.SerializeCompressed()), info.OperatorPubkey)
-	require.Equal(t, hex.EncodeToString(d.Emulator.SerializeCompressed()), info.EmulatorPubkey)
+	require.NotContains(t, string(body), "emulatorPubkey")
 	require.Empty(t, info.SealingPubkey)
 
 	sealing := newKey(9)

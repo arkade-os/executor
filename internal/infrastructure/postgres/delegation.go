@@ -89,9 +89,18 @@ func (r *DelegationRepository) GetByAddress(
 }
 
 func (r *DelegationRepository) GetByFingerprint(
-	ctx context.Context, fingerprint string,
+	ctx context.Context, fingerprint string, scripts []string,
 ) (*delegation.Delegation, error) {
-	return r.one(r.db.querier.SelectDelegationByFingerprint(ctx, fingerprint))
+	if scripts == nil {
+		scripts = []string{}
+	}
+	raw, err := json.Marshal(scripts)
+	if err != nil {
+		return nil, err
+	}
+	return r.one(r.db.querier.SelectDelegationByFingerprint(
+		ctx, queries.SelectDelegationByFingerprintParams{Fingerprint: fingerprint, Scripts: raw},
+	))
 }
 
 func (r *DelegationRepository) Expire(

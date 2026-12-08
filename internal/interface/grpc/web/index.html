@@ -280,11 +280,10 @@ const go = (hash, label) => `<a href="#${esc(hash)}">${label}</a>`;
 
 const CHECKS = {
   db: ['db', 'Postgres'], arkd: ['arkd', 'the Ark operator'], electrum: ['electrum', 'the chain indexer, for onchain coins'],
-  emulator: ['emulator', 'the standalone emulator, for the leaves naming its key'], loop: ['scheduler', 'runs coins as they come due; fails when work is due and nothing ran'],
+  loop: ['scheduler', 'runs coins as they come due; fails when work is due and nothing ran'],
 };
-const standalone = () => Boolean(state.info?.emulatorPubkey);
 const checkName = (name) => CHECKS[name]?.[0] || name;
-const checkNote = (name) => (name === 'emulator' && !standalone() ? "arkd's signer, which runs the covenants" : CHECKS[name]?.[1] || '');
+const checkNote = (name) => CHECKS[name]?.[1] || '';
 const statusKind = { active: 'ok', cancelled: 'bad', expired: 'warn', done: 'accent', disabled: 'bad', present: 'ok', spent: '' };
 const attemptKind = { succeeded: 'ok', failed: 'bad', submitted: 'warn' };
 
@@ -338,7 +337,7 @@ const spendLeaf = (input) => leavesOf(definitionOf(input.contract)).find((l) => 
 
 const SIGNERS = {
   arkd: { tag: 'arkd', who: "arkd's signer", key: '<OPERATOR_KEY:fn>' },
-  emulator: { tag: 'emulator', who: 'the standalone emulator', key: '<EMULATOR_KEY:fn>' },
+  emulator: { tag: 'emulator key', who: "arkd's signer holding the retired emulator's key", key: '<EMULATOR_KEY:fn>' },
 };
 const leafSigner = (leaf) => ((leaf?.asm || []).some((tok) => /^<EMULATOR_KEY:/.test(tok)) ? 'emulator' : (leaf?.asm || []).some((tok) => /^<OPERATOR_KEY:/.test(tok)) ? 'arkd' : '');
 const signersOf = (t) => [...new Set((doc(t).inputs || []).map((i) => leafSigner(spendLeaf(i))).filter(Boolean))];
@@ -379,7 +378,7 @@ const bip68 = (v) => (v & (1 << 22) ? span((v & 0xffff) * 512) : `${(v & 0xffff)
 // a 32-byte push is a key: named when it is one of the daemon's or a variable
 function keyName(x, variables) {
   const i = state.info || {};
-  const known = [['operator', i.operatorPubkey], ['emulator', i.emulatorPubkey], ['batch cosigner', i.batchCosignerPubkey], ...Object.entries(variables || {})];
+  const known = [['operator', i.operatorPubkey], ['batch cosigner', i.batchCosignerPubkey], ...Object.entries(variables || {})];
   return known.find(([, k]) => k && (k.length === 64 || k.length === 66) && k.slice(-64) === x)?.[0] ?? `key·${x.slice(0, 6)}`;
 }
 function scriptItems(hex) {
@@ -470,7 +469,7 @@ function variablesList(variables, templateId) {
   return entries.length ? `<dl class="kv">${entries.map(([k, v]) => `<dt class="mono">${esc(k)}</dt><dd>${variable(k, types[k], v)}${sealed.has(k) ? ` <span class="tag" title="${SEALED_TITLE}">sealed</span>` : ''}</dd>`).join('')}</dl>` : '<p class="empty">No variable.</p>';
 }
 
-const PLACEHOLDERS = { SEALING_KEY: "the executor's sealing key", OPERATOR_KEY: "the operator's key", EMULATOR_KEY: "the emulator's key", BATCH_COSIGNER_KEY: "the executor's batch cosigner key",
+const PLACEHOLDERS = { SEALING_KEY: "the executor's sealing key", OPERATOR_KEY: "the operator's key", EMULATOR_KEY: "the retired emulator's key, which arkd's signer holds", BATCH_COSIGNER_KEY: "the executor's batch cosigner key",
   OPERATOR_EXIT_DELAY: "arkd's unilateral exit delay, read from arkd at startup" };
 Object.assign(PLACEHOLDERS, { ENCRYPTION_KEY: PLACEHOLDERS.SEALING_KEY, SERVER_KEY: PLACEHOLDERS.OPERATOR_KEY, COSIGNER_KEY: PLACEHOLDERS.BATCH_COSIGNER_KEY, SERVER_EXIT_DELAY: PLACEHOLDERS.OPERATOR_EXIT_DELAY });
 const DECODES = { tlv: 'TLV records', records: 'records', raw: 'raw bytes' };
@@ -687,9 +686,7 @@ const views = {
             <dt>Batch session</dt><dd>every ${esc(span(s.sessionSeconds))}, at most ${num(s.maxIntents).toLocaleString()} intents</dd>
             <dt>Reserve</dt><dd>a coin enters a batch ${esc(span(s.reserveSeconds))} before it expires at the latest</dd>
             <dt>Batch cosigner key</dt><dd>${copy(state.info?.batchCosignerPubkey)}</dd>
-            <dt>Covenants run by</dt><dd>${standalone() ? "arkd's signer, and the standalone emulator for the leaves naming its key" : "arkd's signer"}</dd>
             <dt>Operator key</dt><dd>${copy(state.info?.operatorPubkey)}</dd>
-            ${standalone() ? `<dt>Emulator key</dt><dd>${copy(state.info.emulatorPubkey)}</dd>` : ''}
             <dt>Sealing key</dt><dd>${copy(state.info?.sealingPubkey)}</dd>
           </dl>
           ${table([
@@ -1108,7 +1105,7 @@ function artifactDetail(id) {
     </div></section>
     <section class="panel"><div class="ph"><h3>Functions</h3><span class="aside">one row per leaf</span></div>
       <p class="explain">A covenant checks the transaction. It does not identify who may move the coins: anyone who can build that transaction can pass it.
-        The executor spends a leaf only when every signature it needs is injected, by the operator or the emulator.</p>
+        The executor spends a leaf only when every signature it needs is injected by arkd's signer.</p>
       ${table([
         { title: 'Function', cell: ([f, l]) => signature(f, l) },
         { title: 'Leaf', cell: ([, l]) => `<span class="asm">${esc(asmWords(l.asm))}</span>` },

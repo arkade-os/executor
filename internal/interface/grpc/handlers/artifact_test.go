@@ -11,6 +11,7 @@ import (
 	delegationapp "github.com/arkade-os/executor/internal/core/application/delegation"
 	executionapp "github.com/arkade-os/executor/internal/core/application/execution"
 	app "github.com/arkade-os/executor/internal/core/application/registry"
+	"github.com/arkade-os/executor/internal/core/domain/delegation"
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
@@ -89,16 +90,24 @@ func testHandlerAndStores(
 ) (*Executor, *coins, *attempts) {
 	t.Helper()
 	reg := testService(t, maxArtifacts)
-	operator, emulator, batchCosigner := testKeys(t)
 	svc := delegationapp.NewService(
-		reg, newDelegations(), newStreams(), nil, batchCosigner.PubKey(), nil, operator.PubKey(),
-		emulator.PubKey(), testExitDelay, arklib.BitcoinRegTest, limits,
+		reg, newDelegations(), newStreams(), nil, testSigners(t), nil, arklib.BitcoinRegTest,
+		limits,
 	)
 	coins, attempts := newCoins(), newAttempts()
 	execution := executionapp.NewService(
 		svc, nil, nil, nil, nil, nil, nil, coins, attempts, nil, executionapp.Limits{},
 	)
 	return NewExecutor(reg, svc, execution, "test"), coins, attempts
+}
+
+func testSigners(t *testing.T) delegation.Signers {
+	t.Helper()
+	operator, emulator, batchCosigner := testKeys(t)
+	return delegation.Signers{
+		Operator: operator.PubKey(), Deprecated: []delegation.Signer{{Pubkey: emulator.PubKey()}},
+		BatchCosigner: batchCosigner.PubKey(), ExitDelay: testExitDelay,
+	}
 }
 
 func testKeys(t *testing.T) (operator, emulator, batchCosigner *btcec.PrivateKey) {
@@ -122,7 +131,7 @@ func testService(t *testing.T, maxArtifacts int) *app.Service {
 
 func testDocument(t *testing.T) string {
 	t.Helper()
-	doc, err := os.ReadFile("../../../../templates/emulator/artifacts/delegated_vtxo.json")
+	doc, err := os.ReadFile("../../../../templates/artifacts/delegated_vtxo.json")
 	require.NoError(t, err)
 	return string(doc)
 }

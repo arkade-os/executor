@@ -63,6 +63,9 @@ func (t *Template) Inputs() []model.Slot {
 
 func (t *Template) PaysFees() bool { return t.fee != nil }
 
+// NamesEmulatorKey reports whether a contract names the emulator's key.
+func (t *Template) NamesEmulatorKey() bool { return t.requiredKeys&emulatorKey != 0 }
+
 // Arkade reports whether a spend carries an arkade packet: an input runs a covenant function.
 func (t *Template) Arkade() bool {
 	return slices.ContainsFunc(t.inputs, func(in input) bool {

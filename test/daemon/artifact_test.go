@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 
 	executorv1 "github.com/arkade-os/executor/api-spec/protobuf/gen/executor/v1"
 	"github.com/arkade-os/executor/internal/config"
+	"github.com/arkade-os/executor/templates"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -88,8 +88,8 @@ func decodeArtifact(t *testing.T, body []byte) artifactView {
 
 func artifactDocument(t *testing.T) string {
 	t.Helper()
-	doc, err := os.ReadFile("../../templates/emulator/artifacts/delegated_vtxo.json")
-	require.NoError(t, err)
+	doc := templates.Artifacts["delegated_vtxo.json"]
+	require.NotEmpty(t, doc)
 	return string(doc)
 }
 

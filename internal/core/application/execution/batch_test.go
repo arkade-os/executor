@@ -1,7 +1,6 @@
 package execution
 
 import (
-	"bytes"
 	"context"
 	"encoding/hex"
 	"strings"
@@ -369,30 +368,6 @@ func TestCheckTree(t *testing.T) {
 				return
 			}
 			require.ErrorContains(t, err, tc.expected)
-		})
-	}
-}
-
-func TestSameProofTx(t *testing.T) {
-	proof := encodedPacket(t, 1)
-	signed := encodedPacket(t, 1, bytes.Repeat([]byte{1}, 64))
-
-	for _, tc := range []struct {
-		name          string
-		local, remote string
-		err           string
-	}{
-		{name: "same tx with a signature added", local: proof, remote: signed},
-		{name: "different tx", local: proof, remote: encodedPacket(t, 2), err: "differs"},
-		{name: "remote not a psbt", local: proof, remote: "nope", err: "intent proof"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			err := sameProofTx(tc.local, tc.remote)
-			if tc.err == "" {
-				require.NoError(t, err)
-				return
-			}
-			require.ErrorContains(t, err, tc.err)
 		})
 	}
 }

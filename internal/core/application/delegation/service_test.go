@@ -3,6 +3,7 @@ package delegation
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -20,6 +21,30 @@ func TestAddReturnsTheActiveOne(t *testing.T) {
 	again, err := s.add(t.Context(), testDelegation("a", 0), 0)
 	require.NoError(t, err)
 	require.Equal(t, first.ID, again.ID)
+}
+
+func TestAddKeepsApartOneFingerprintUnderOtherScripts(t *testing.T) {
+	repo := &rows{}
+	s := &Service{delegations: repo}
+	rotated := func() *delegation.Delegation {
+		d := testDelegation("a", 0)
+		d.Inputs = []delegation.Input{{Script: "5120bb"}}
+		return d
+	}
+	first, err := s.add(t.Context(), testDelegation("a", 0), 0)
+	require.NoError(t, err)
+	second, err := s.add(t.Context(), rotated(), 0)
+	require.NoError(t, err)
+	require.NotEqual(t, first.ID, second.ID, "the same variables under another signer key")
+	again, err := s.add(t.Context(), rotated(), 0)
+	require.NoError(t, err)
+	require.Equal(t, second.ID, again.ID)
+
+	repo.list[0].Status = delegation.StatusCancelled
+	_, err = s.add(t.Context(), testDelegation("a", 0), 0)
+	require.ErrorIs(t, err, delegation.ErrBlocked)
+	_, err = s.add(t.Context(), rotated(), 0)
+	require.NoError(t, err, "a cancel blocks its own scripts only")
 }
 
 func TestAddBlockedAfterCancelNotAfterExpiry(t *testing.T) {
@@ -257,15 +282,11 @@ func TestDecryptFor(t *testing.T) {
 	key, err := btcec.NewPrivateKey()
 	require.NoError(t, err)
 	pub := key.PubKey()
-	exitDelay := arklib.RelativeLocktime{Type: arklib.LocktimeTypeBlock, Value: 144}
-	without := NewService(
-		nil, nil, nil, nil, pub, nil, pub, pub, exitDelay, arklib.BitcoinRegTest, Limits{},
-	)
+	signers := delegation.Signers{Operator: pub, BatchCosigner: pub}
+	without := NewService(nil, nil, nil, nil, signers, nil, arklib.BitcoinRegTest, Limits{})
 	require.Nil(t, without.decryptFor("template"))
 
-	s := NewService(
-		nil, nil, nil, nil, pub, key, pub, pub, exitDelay, arklib.BitcoinRegTest, Limits{},
-	)
+	s := NewService(nil, nil, nil, nil, signers, key, arklib.BitcoinRegTest, Limits{})
 	plaintext := []byte("secret")
 	ciphertext, err := ecies.Encrypt(pub, plaintext, "template")
 	require.NoError(t, err)
@@ -306,10 +327,10 @@ func (r *rows) AddOrUpdate(_ context.Context, d *delegation.Delegation) error {
 }
 
 func (r *rows) GetByFingerprint(
-	_ context.Context, fingerprint string,
+	_ context.Context, fingerprint string, scripts []string,
 ) (*delegation.Delegation, error) {
 	for i := len(r.list) - 1; i >= 0; i-- {
-		if r.list[i].Fingerprint == fingerprint {
+		if r.list[i].Fingerprint == fingerprint && slices.Equal(r.list[i].Scripts(), scripts) {
 			v := r.list[i]
 			return &v, nil
 		}

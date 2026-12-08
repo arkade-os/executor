@@ -67,10 +67,8 @@ type GetInfoResponse struct {
 	OperatorPubkey      string `protobuf:"bytes,4,opt,name=operator_pubkey,json=operatorPubkey,proto3" json:"operator_pubkey,omitempty"`
 	// sealing_pubkey seals template secrets for this daemon; empty without a sealing key.
 	SealingPubkey string `protobuf:"bytes,5,opt,name=sealing_pubkey,json=sealingPubkey,proto3" json:"sealing_pubkey,omitempty"`
-	// emulator_pubkey merges into operator_pubkey once arkd's signer runs the arkade contracts.
-	EmulatorPubkey string `protobuf:"bytes,6,opt,name=emulator_pubkey,json=emulatorPubkey,proto3" json:"emulator_pubkey,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetInfoResponse) Reset() {
@@ -134,13 +132,6 @@ func (x *GetInfoResponse) GetOperatorPubkey() string {
 func (x *GetInfoResponse) GetSealingPubkey() string {
 	if x != nil {
 		return x.SealingPubkey
-	}
-	return ""
-}
-
-func (x *GetInfoResponse) GetEmulatorPubkey() string {
-	if x != nil {
-		return x.EmulatorPubkey
 	}
 	return ""
 }
@@ -1318,14 +1309,13 @@ var File_executor_v1_service_proto protoreflect.FileDescriptor
 const file_executor_v1_service_proto_rawDesc = "" +
 	"\n" +
 	"\x19executor/v1/service.proto\x12\vexecutor.v1\x1a!meshapi/gateway/annotations.proto\"\x10\n" +
-	"\x0eGetInfoRequest\"\xf2\x01\n" +
+	"\x0eGetInfoRequest\"\xc9\x01\n" +
 	"\x0fGetInfoResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x18\n" +
 	"\anetwork\x18\x02 \x01(\tR\anetwork\x122\n" +
 	"\x15batch_cosigner_pubkey\x18\x03 \x01(\tR\x13batchCosignerPubkey\x12'\n" +
 	"\x0foperator_pubkey\x18\x04 \x01(\tR\x0eoperatorPubkey\x12%\n" +
-	"\x0esealing_pubkey\x18\x05 \x01(\tR\rsealingPubkey\x12'\n" +
-	"\x0femulator_pubkey\x18\x06 \x01(\tR\x0eemulatorPubkey\"\xee\x01\n" +
+	"\x0esealing_pubkey\x18\x05 \x01(\tR\rsealingPubkey\"\xee\x01\n" +
 	"\x19RegisterDelegationRequest\x12\x1f\n" +
 	"\vtemplate_id\x18\x01 \x01(\tR\n" +
 	"templateId\x12S\n" +

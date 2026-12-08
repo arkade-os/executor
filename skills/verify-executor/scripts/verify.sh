@@ -20,7 +20,7 @@ PY
   if [[ "$layer" == daemon ]]; then return; fi
   docker inspect --format \
     '{{.Name}} {{.Config.Image}} {{.State.Status}} {{index .Config.Labels "com.docker.compose.project.working_dir"}}' \
-    bitcoin arkd arkd-wallet emulator fulcrum
+    bitcoin arkd arkd-wallet arkd-signer fulcrum
   nigiri rpc getblockchaininfo | python3 -c '
 import json, re, sys
 # Nigiri may colorize bitcoin-cli output even when stdout is a pipe.
@@ -110,7 +110,7 @@ def expect(port, path, want, method="GET"):
 
 health = json.loads(expect(7081, "/healthz", 200))
 assert health["healthy"] is True, health
-assert set(health["checks"]) == {"db", "arkd", "electrum", "emulator", "loop"}, health
+assert set(health["checks"]) == {"db", "arkd", "electrum", "loop"}, health
 assert json.loads(expect(7081, "/v1/admin/health", 200))["healthy"] is True
 assert "tipHeight" in json.loads(expect(7081, "/v1/admin/status", 200))
 expect(7081, "/v1/admin/delegations", 200)
@@ -120,7 +120,7 @@ assert "<html" in expect(7081, "/", 200), "The admin port does not serve the UI"
 info = json.loads(expect(7080, "/v1/info", 200))
 assert info["network"] == "regtest" and info["batchCosignerPubkey"], info
 templates = json.loads(expect(7080, "/v1/templates", 200))["templates"]
-assert len(templates) == 5, f"Want the 5 default templates, got {len(templates)}"
+assert len(templates) == 4, f"Want the 4 default templates, got {len(templates)}"
 
 for path in ("/", "/healthz", "/metrics", "/v1/admin/status", "/v1/admin/delegations"):
     expect(7080, path, 404)
@@ -198,7 +198,7 @@ cleanup() {
     fi
   fi
   if [[ "$layer" != daemon && "$locked" == true ]]; then
-    for container in arkd emulator fulcrum; do
+    for container in arkd arkd-signer fulcrum; do
       docker logs --since "$started" "$container" \
         >"$evidence/$container.log" 2>&1
     done

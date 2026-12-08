@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/arkade-os/executor/internal/config"
+	"github.com/arkade-os/executor/templates"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -117,7 +118,7 @@ func TestTemplateIsDisabledByItsFailures(t *testing.T) {
 		t, WithSessions(500*time.Millisecond, 128), WithTemplateMaxFailures(3),
 		WithRetryDelay(500*time.Millisecond),
 	)
-	d.Emu.Refuse(status.Error(codes.InvalidArgument, "covenant not satisfied"))
+	d.Arkd.Refuse(status.Error(codes.InvalidArgument, "covenant not satisfied"))
 	templateID, w := refusedDelegation(t, d)
 
 	require.Eventually(
@@ -134,7 +135,7 @@ func TestOutagesDoNotCountAndASuccessResetsTheFailures(t *testing.T) {
 		t, WithSessions(500*time.Millisecond, 128), WithTemplateMaxFailures(3),
 		WithRetryDelay(500*time.Millisecond),
 	)
-	d.Emu.Refuse(errors.New("connection refused"))
+	d.Arkd.Refuse(errors.New("connection refused"))
 	templateID, w := refusedDelegation(t, d)
 	require.Eventually(
 		t, func() bool { return len(listAttempts(t, d, w.ID)) >= 4 }, 15*time.Second,
@@ -143,12 +144,12 @@ func TestOutagesDoNotCountAndASuccessResetsTheFailures(t *testing.T) {
 	require.Zero(t, failures(t, d, templateID), "an outage is not the template's fault")
 	require.Equal(t, "active", getTemplate(t, d, templateID).Status)
 
-	d.Emu.Refuse(status.Error(codes.InvalidArgument, "covenant not satisfied"))
+	d.Arkd.Refuse(status.Error(codes.InvalidArgument, "covenant not satisfied"))
 	require.Eventually(
 		t, func() bool { return failures(t, d, templateID) == 2 }, 15*time.Second,
 		5*time.Millisecond,
 	)
-	d.Emu.Refuse(nil)
+	d.Arkd.Refuse(nil)
 	require.Eventually(
 		t, func() bool { return attemptRows(t, d, "succeeded") == 1 }, 15*time.Second,
 		20*time.Millisecond,
@@ -201,7 +202,7 @@ func decodeTemplate(t *testing.T, body []byte) template {
 
 func templateDocument(t *testing.T) string {
 	t.Helper()
-	doc, err := os.ReadFile("../../templates/emulator/renew.json")
-	require.NoError(t, err)
+	doc := templates.Templates["renew.json"]
+	require.NotEmpty(t, doc)
 	return string(doc)
 }

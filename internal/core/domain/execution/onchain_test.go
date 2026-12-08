@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/arkade-os/arkd/pkg/ark-lib/script"
 	"github.com/arkade-os/arkd/pkg/ark-lib/txutils"
 	"github.com/arkade-os/emulator/pkg/arkade"
 	"github.com/arkade-os/executor/internal/core/domain/delegation"
@@ -158,19 +159,13 @@ func TestBuildOnchainRefusesCoinNotMatchingItsSource(t *testing.T) {
 	require.ErrorContains(t, err, "missing source output")
 }
 
-func TestFinalizeOnchainYieldsAWitnessThatVerifies(t *testing.T) {
+func TestBuildOnchainYieldsAWitnessThatVerifiesOnceSigned(t *testing.T) {
 	o := newOnchain(t)
 	ptx, err := o.build(t, template.Fee{Dust: 330, Onchain: func(int) uint64 { return 500 }})
 	require.NoError(t, err)
 
-	unsigned, err := psbt.NewFromRawBytes(bytes.NewReader(mustSerialize(t, ptx)), false)
-	require.NoError(t, err)
-	_, err = FinalizeOnchain(unsigned)
-	require.ErrorIs(t, err, ErrBadTx, "the emulator has not signed")
-
 	o.sign(t, ptx)
-	tx, err := FinalizeOnchain(ptx)
-	require.NoError(t, err)
+	tx := finalize(t, ptx)
 	require.NotEmpty(t, tx.TxIn[0].Witness)
 
 	fetcher := txscript.NewCannedPrevOutputFetcher(o.source.TxOut[0].PkScript, onchainAmount)
@@ -182,7 +177,7 @@ func TestFinalizeOnchainYieldsAWitnessThatVerifies(t *testing.T) {
 	require.NoError(t, engine.Execute())
 }
 
-func TestFinalizeOnchainExitWitnessVerifiesAfterTheDelay(t *testing.T) {
+func TestBuildOnchainExitWitnessVerifiesAfterTheDelay(t *testing.T) {
 	key, _ := btcec.PrivKeyFromBytes(bytes.Repeat([]byte{9}, 32))
 	owner := schnorr.SerializePubKey(key.PubKey())
 	o := newOnchainFrom(t, "onchain_exit.json", map[string][]byte{
@@ -198,8 +193,7 @@ func TestFinalizeOnchainExitWitnessVerifiesAfterTheDelay(t *testing.T) {
 	)
 
 	o.sign(t, ptx)
-	tx, err := FinalizeOnchain(ptx)
-	require.NoError(t, err)
+	tx := finalize(t, ptx)
 
 	fetcher := txscript.NewCannedPrevOutputFetcher(o.source.TxOut[0].PkScript, onchainAmount)
 	engine, err := txscript.NewEngine(
@@ -241,9 +235,12 @@ func TestBuildOnchainTakesTheFeeFromTheNamedInput(t *testing.T) {
 	require.ErrorContains(t, checkTx(ptx, coins, inputs), "exceed")
 }
 
-func mustSerialize(t *testing.T, p *psbt.Packet) []byte {
+func finalize(t *testing.T, signed *psbt.Packet) *wire.MsgTx {
 	t.Helper()
-	var b bytes.Buffer
-	require.NoError(t, p.Serialize(&b))
-	return b.Bytes()
+	for i := range signed.Inputs {
+		require.NoError(t, script.FinalizeVtxoScript(signed, i))
+	}
+	tx, err := psbt.Extract(signed)
+	require.NoError(t, err)
+	return tx
 }

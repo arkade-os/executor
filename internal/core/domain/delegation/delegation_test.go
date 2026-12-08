@@ -67,7 +67,7 @@ func TestNewDelegationDerivesVtxoAddressAndInputFromTemplate(t *testing.T) {
 		t, in.Script, "5120"+hex.EncodeToString(schnorr.SerializePubKey(decoded.VtxoTapKey)),
 	)
 	require.Equal(
-		t, schnorr.SerializePubKey(p.Keys.Operator), schnorr.SerializePubKey(decoded.Signer),
+		t, schnorr.SerializePubKey(p.Signers.Operator), schnorr.SerializePubKey(decoded.Signer),
 	)
 }
 
@@ -89,7 +89,7 @@ func TestNewDelegationKeepsExpiryAndVariablesChangeTheAddress(t *testing.T) {
 
 func TestNewDelegationRegistersEveryInput(t *testing.T) {
 	p := renewalParams(t)
-	p.Template = parseDoc(t, fixture(t, "counter.json"))
+	p.Template = parseDoc(t, signedByArkd(t, "counter.json"))
 	p.Variables = nil
 	d, err := NewDelegation(p)
 	require.NoError(t, err)
@@ -106,7 +106,7 @@ func TestNewDelegationRegistersEveryInput(t *testing.T) {
 func TestNewDelegationRefusesTwoSlotsOnTheSameScript(t *testing.T) {
 	p := renewalParams(t)
 	var doc map[string]any
-	require.NoError(t, json.Unmarshal(fixture(t, "counter.json"), &doc))
+	require.NoError(t, json.Unmarshal(signedByArkd(t, "counter.json"), &doc))
 	inputs := doc["inputs"].([]any)
 	raw, err := json.Marshal(inputs[0])
 	require.NoError(t, err)
@@ -125,7 +125,7 @@ func TestNewDelegationRefusesTwoSlotsOnTheSameScript(t *testing.T) {
 
 func TestNewDelegationRefusesStreamTriggerTemplates(t *testing.T) {
 	p := renewalParams(t)
-	p.Template = parseDoc(t, templates.EmulatorTemplates["claim.json"])
+	p.Template = parseDoc(t, fixture(t, "claim.json"))
 	_, err := NewDelegation(p)
 	require.ErrorIs(t, err, ErrStreamOnly)
 }
@@ -204,7 +204,7 @@ func TestNewDelegationRefusesLeafSignedByTheBatchCosignerKey(t *testing.T) {
 
 func TestNewDelegationAcceptsBatchCosignerKeyUsedOnlyInsideACovenant(t *testing.T) {
 	p := renewalParams(t)
-	p.Template = parseDoc(t, templates.EmulatorTemplates["board.json"])
+	p.Template = parseDoc(t, templates.Templates["board.json"])
 	p.Variables["boarding_exit_delay"] = scriptNum(1<<22 | 2)
 	_, err := NewDelegation(p)
 	require.NoError(t, err)
@@ -215,15 +215,15 @@ func TestNewDelegationInputKeepsTheRefundLeafLocktimeButNotTheClaimLeaf(t *testi
 	var v struct{ Vars map[string]string }
 	require.NoError(t, json.Unmarshal(fixture(t, "vhtlc_vector.json"), &v))
 	p2 := DelegationParams{
-		Variables: v.Vars, Now: p.Now, Keys: p.Keys, Decrypt: p.Decrypt,
+		Variables: v.Vars, Now: p.Now, Signers: p.Signers, Decrypt: p.Decrypt,
 		Network: arklib.BitcoinRegTest,
 	}
-	p2.Template = parseDoc(t, fixture(t, "vhtlc_refund.json"))
+	p2.Template = parseDoc(t, signedByArkd(t, "vhtlc_refund.json"))
 	d, err := NewDelegation(p2)
 	require.NoError(t, err)
 	require.Equal(t, arklib.AbsoluteLocktime(1791000000), d.Inputs[0].Locktime)
 
-	p2.Template = parseDoc(t, fixture(t, "vhtlc_claim.json"))
+	p2.Template = parseDoc(t, signedByArkd(t, "vhtlc_claim.json"))
 	d, err = NewDelegation(p2)
 	require.NoError(t, err)
 	require.Zero(t, d.Inputs[0].Locktime)
@@ -268,22 +268,141 @@ func TestEveryArkNetworkMapsToChainParamsAndUnknownFails(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestInstantiateRebuildsTheStoredScriptAndRejectsBadVariables(t *testing.T) {
+func TestNewDelegationBuildsOnTheCurrentSignerKey(t *testing.T) {
 	p := renewalParams(t)
-	d, err := NewDelegation(p)
+	operator, rotated, retired := p.Signers.Operator, scalarKey(5), scalarKey(6)
+	batchCosigner := p.Signers.BatchCosigner
+	plain, err := NewDelegation(p)
 	require.NoError(t, err)
-	inst, err := d.Instantiate(p.Template, p.Keys, nil)
-	require.NoError(t, err)
-	require.Equal(t, d.Inputs[0].Script, hex.EncodeToString(inst.PkScript(0)))
+	past := p.Now.Add(-time.Second)
+	fixtures := []struct {
+		name     string
+		template []byte
+		signers  Signers
+		signer   *btcec.PublicKey
+		want     error
+	}{
+		{
+			name:    "arkd holds no deprecated key",
+			signers: Signers{Operator: operator},
+			signer:  operator,
+		},
+		{
+			name:    "arkd rotated away from the key of an earlier registration",
+			signers: Signers{Operator: rotated, Deprecated: []Signer{{Pubkey: operator}}},
+			signer:  rotated,
+		},
+		{
+			name: "a deprecated key is past its cutoff",
+			signers: Signers{
+				Operator: operator, Deprecated: []Signer{{Pubkey: retired, Cutoff: past}},
+			},
+			signer: operator,
+		},
+		{
+			name:     "the template names the emulator key",
+			template: templates.EmulatorTemplates["renew.json"],
+			signers:  Signers{Operator: operator, Deprecated: []Signer{{Pubkey: retired}}},
+			want:     ErrInvalidArgs,
+		},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			p := p
+			p.Signers = f.signers
+			p.Signers.BatchCosigner = batchCosigner
+			if f.template != nil {
+				p.Template = parseDoc(t, f.template)
+			}
+			d, err := NewDelegation(p)
+			if f.want != nil {
+				require.ErrorIs(t, err, f.want)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, plain.Fingerprint, d.Fingerprint)
+			decoded, err := arklib.DecodeAddressV0(d.Inputs[0].Address)
+			require.NoError(t, err)
+			require.Equal(
+				t, schnorr.SerializePubKey(f.signer), schnorr.SerializePubKey(decoded.Signer),
+			)
+		})
+	}
+}
 
-	d.Variables = map[string]string{"owner": "nope"}
-	_, err = d.Instantiate(p.Template, p.Keys, nil)
-	require.ErrorIs(t, err, ErrInvalidArgs)
+func TestInstantiate(t *testing.T) {
+	p := renewalParams(t)
+	operator, rotated, retired := p.Signers.Operator, scalarKey(5), scalarKey(6)
+	tmpl := parseDoc(t, templates.EmulatorTemplates["renew.json"])
+	registered := builtOn(t, p, templates.EmulatorTemplates["renew.json"], template.Keys{
+		Operator: operator, Emulator: retired, BatchCosigner: p.Signers.BatchCosigner,
+	})
+	past := time.Unix(1, 0)
+	fixtures := []struct {
+		name      string
+		signers   Signers
+		variables map[string]string
+		want      error
+	}{
+		{
+			name:    "the emulator key arkd's signer took over",
+			signers: Signers{Operator: operator, Deprecated: []Signer{{Pubkey: retired}}},
+		},
+		{
+			name: "an operator key arkd rotated away from",
+			signers: Signers{
+				Operator: rotated, Deprecated: []Signer{{Pubkey: operator}, {Pubkey: retired}},
+			},
+		},
+		{
+			name: "deprecated keys past their cutoff",
+			signers: Signers{
+				Operator: rotated,
+				Deprecated: []Signer{
+					{Pubkey: operator, Cutoff: past}, {Pubkey: retired, Cutoff: past},
+				},
+			},
+		},
+		{
+			name:    "an operator key arkd no longer holds",
+			signers: Signers{Operator: rotated, Deprecated: []Signer{{Pubkey: retired}}},
+			want:    ErrNoSigner,
+		},
+		{
+			name:    "an emulator key arkd does not hold",
+			signers: Signers{Operator: operator},
+			want:    ErrInvalidArgs,
+		},
+		{
+			name:      "malformed variables",
+			signers:   Signers{Operator: operator, Deprecated: []Signer{{Pubkey: retired}}},
+			variables: map[string]string{"owner": "nope"},
+			want:      ErrInvalidArgs,
+		},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			d := *registered
+			if f.variables != nil {
+				d.Variables = f.variables
+			}
+			f.signers.BatchCosigner = p.Signers.BatchCosigner
+			inst, keys, err := d.Instantiate(tmpl, f.signers, nil)
+			if f.want != nil {
+				require.ErrorIs(t, err, f.want)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, d.Inputs[0].Script, hex.EncodeToString(inst.PkScript(0)))
+			require.True(t, keys.Operator.IsEqual(operator))
+			require.True(t, keys.Emulator.IsEqual(retired))
+		})
+	}
 }
 
 func renewalParams(t *testing.T) DelegationParams {
 	t.Helper()
-	tmpl := parseDoc(t, templates.EmulatorTemplates["renew.json"])
+	tmpl := parseDoc(t, templates.Templates["renew.json"])
 	owner, err := btcec.NewPrivateKey()
 	require.NoError(t, err)
 	return DelegationParams{
@@ -297,7 +416,7 @@ func renewalParams(t *testing.T) DelegationParams {
 			"max_fee":        scriptNum(1000),
 		},
 		Now: time.Unix(1_800_000_000, 0), MinExpiry: 24 * time.Hour,
-		Keys: testKeys(t), Network: arklib.BitcoinRegTest,
+		Signers: testSigners(t), Network: arklib.BitcoinRegTest,
 	}
 }
 
@@ -366,15 +485,30 @@ func fixture(t *testing.T, name string) []byte {
 	return doc
 }
 
-func testKeys(t *testing.T) template.Keys {
+func signedByArkd(t *testing.T, name string) []byte {
 	t.Helper()
-	keys := make([]*btcec.PublicKey, 3)
+	return bytes.ReplaceAll(
+		fixture(t, name), []byte("<EMULATOR_KEY:"), []byte("<OPERATOR_KEY:"),
+	)
+}
+
+func builtOn(t *testing.T, p DelegationParams, doc []byte, keys template.Keys) *Delegation {
+	t.Helper()
+	p.Template = parseDoc(t, doc)
+	d, err := p.build(0, keys)
+	require.NoError(t, err)
+	return d
+}
+
+func testSigners(t *testing.T) Signers {
+	t.Helper()
+	keys := make([]*btcec.PublicKey, 2)
 	for i := range keys {
 		k, err := btcec.NewPrivateKey()
 		require.NoError(t, err)
 		keys[i] = k.PubKey()
 	}
-	return template.Keys{Operator: keys[0], Emulator: keys[1], BatchCosigner: keys[2]}
+	return Signers{Operator: keys[0], BatchCosigner: keys[1]}
 }
 
 func scriptNum(n int64) string {
@@ -384,9 +518,11 @@ func scriptNum(n int64) string {
 
 func artifactDocs() map[string][]byte {
 	docs := map[string][]byte{}
-	for _, a := range templates.EmulatorArtifacts {
-		if parsed, err := artifact.Parse(a); err == nil {
-			docs[parsed.ID()] = a
+	for _, set := range []map[string][]byte{templates.EmulatorArtifacts, templates.Artifacts} {
+		for _, a := range set {
+			if parsed, err := artifact.Parse(a); err == nil {
+				docs[parsed.ID()] = a
+			}
 		}
 	}
 	return docs

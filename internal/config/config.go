@@ -18,7 +18,6 @@ type Config struct {
 	Version             string
 	DatabaseURL         string
 	ArkURL              string
-	EmulatorURL         string
 	ElectrumURL         string
 	Port                int
 	AdminPort           int
@@ -51,11 +50,10 @@ type Config struct {
 	BatchCosignerKey    *btcec.PrivateKey
 	SealingKey          *btcec.PrivateKey // nil refuses templates with secrets
 
-	// Ark, Indexer, Chain and Emulator replace the clients dialled from the URLs; tests set them.
-	Ark      ports.Signer
-	Indexer  ports.Indexer
-	Chain    ports.ChainWatcher
-	Emulator ports.Emulator
+	// Ark, Indexer and Chain replace the clients dialled from the URLs; tests set them.
+	Ark     ports.Signer
+	Indexer ports.Indexer
+	Chain   ports.ChainWatcher
 }
 
 // Default is what Load starts from before reading the environment.
@@ -77,7 +75,6 @@ func Load() (Config, error) {
 	cfg := Default()
 	cfg.DatabaseURL = os.Getenv(envPrefix + "DATABASE_URL")
 	cfg.ArkURL = os.Getenv(envPrefix + "ARK_URL")
-	cfg.EmulatorURL = os.Getenv(envPrefix + "EMULATOR_URL")
 	cfg.ElectrumURL = os.Getenv(envPrefix + "ELECTRUM_URL")
 	for name, value := range map[string]string{
 		"DATABASE_URL": cfg.DatabaseURL, "ARK_URL": cfg.ArkURL, "ELECTRUM_URL": cfg.ElectrumURL,

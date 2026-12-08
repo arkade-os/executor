@@ -44,6 +44,22 @@ during the observation window; wallet registration cannot override it. Resumptio
 delegation ID and renews. Restart must resume work from persisted delegations. Recovery after
 forfeits must record the renewal once and leave one unspent output of the full 20,000 sats.
 
+For changes to the signer keys a contract is built on:
+
+```bash
+skills/verify-executor/scripts/verify.sh daemon \
+  '^(TestArkdRenewsTheContractsOfTheRetiredEmulator|TestDelegationsOutliveARotationOfArkdsSignerKey|TestSignerKeyPastItsCutoffIsNoLongerServed)$'
+```
+
+Read `test/daemon/signer_test.go`. A delegation registered before arkd's signer rotated its key
+must keep renewing and be found again by its address. So must a contract built on the key of the
+retired standalone emulator, which arkd's signer holds as a deprecated key. A new registration is
+always built on arkd's current signer key and refused for a template naming the emulator key, so
+the tests seed the delegations an instance stored before the rotation. Past the cutoff of its key a delegation must record no attempt and leave its
+template's failures untouched. The stand-in checks no signature in a batch:
+`TestArkdRenewsTheContractsOfTheRetiredEmulator` in `test/e2e/signer_test.go` proves arkd signs
+with the deprecated key the Compose stack gives its signer.
+
 For timing and capacity changes, follow [intent batching near expiry](batching.md). It verifies
 that eligible renewals wait near the earliest deadline and share a session, with separate checks
 for groups that exceed batch capacity.

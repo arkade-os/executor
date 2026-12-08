@@ -28,7 +28,7 @@ func TestStatusAnswersWhileArkdIsUnreachable(t *testing.T) {
 	health, err := d.Admin.GetHealth(t.Context(), &executorv1.GetHealthRequest{})
 	require.NoError(t, err)
 	require.True(t, health.GetHealthy())
-	require.Equal(t, []string{"db", "arkd", "electrum", "emulator", "loop"}, healthNames(health))
+	require.Equal(t, []string{"db", "arkd", "electrum", "loop"}, healthNames(health))
 
 	d.Arkd.Unreachable(true)
 	st, err := d.Admin.GetStatus(t.Context(), &executorv1.GetStatusRequest{})
@@ -186,7 +186,7 @@ func TestMetricsCountAFailedAttempt(t *testing.T) {
 	d := Start(t, WithSealingKey)
 	w, _ := claimDelegation(t, d)
 
-	d.Emu.Refuse(status.Error(codes.InvalidArgument, "no preimage"))
+	d.Arkd.Refuse(status.Error(codes.InvalidArgument, "no preimage"))
 	d.Arkd.Fund(w.Inputs[0].Script, 10_000, time.Now().Add(time.Hour))
 	require.Eventually(t, func() bool {
 		return metric(t, d, `executor_attempts_total{status="failed"}`) == "1"

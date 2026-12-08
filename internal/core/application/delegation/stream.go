@@ -8,6 +8,7 @@ import (
 
 	"github.com/arkade-os/executor/internal/core/domain/delegation"
 	"github.com/arkade-os/executor/pkg/template"
+	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/psbt/v2"
 	log "github.com/sirupsen/logrus"
 )
@@ -15,9 +16,10 @@ import (
 const streamRetry = time.Second
 
 type active struct {
-	stream  delegation.Stream
-	trigger *template.Trigger
-	given   map[string][]byte
+	stream   delegation.Stream
+	trigger  *template.Trigger
+	given    map[string][]byte
+	emulated bool
 }
 
 // RegisterStream has the daemon run a template's trigger against arkd's transactions. The same
@@ -68,32 +70,6 @@ func (s *Service) CancelStream(ctx context.Context, id int64) error {
 	return nil
 }
 
-// StartStreams registers a stream for each document with a trigger. It runs at startup, so a stream
-// the operator cancelled stays cancelled.
-func (s *Service) StartStreams(ctx context.Context, documents map[string][]byte) {
-	for name, doc := range documents {
-		stored, err := s.registry.RegisterTemplate(ctx, doc)
-		if err != nil {
-			log.WithError(err).Error("register default template " + name)
-			continue
-		}
-		if _, tmpl, err := s.registry.Parsed(
-			ctx, stored.ID,
-		); err != nil ||
-			len(tmpl.Triggers()) == 0 {
-			continue
-		}
-		_, err = s.RegisterStream(ctx, stored.ID, nil)
-		switch {
-		case err == nil, errors.Is(err, delegation.ErrBlocked):
-		case errors.Is(err, delegation.ErrNoSealingKey):
-			log.WithError(err).Info("default stream " + name + " not started")
-		default:
-			log.WithError(err).Warn("start default stream " + name)
-		}
-	}
-}
-
 func (s *Service) streamsChanged() {
 	select {
 	case s.changed <- struct{}{}:
@@ -119,7 +95,10 @@ func (s *Service) activeStreams(ctx context.Context) []active {
 			log.WithError(err).WithField("stream", st.ID).Warn("stream variables unusable")
 			continue
 		}
-		out = append(out, active{stream: st, trigger: tmpl.Triggers()[0], given: given})
+		out = append(out, active{
+			stream: st, trigger: tmpl.Triggers()[0], given: given,
+			emulated: tmpl.NamesEmulatorKey(),
+		})
 	}
 	return out
 }
@@ -176,16 +155,13 @@ func (s *Service) react(ctx context.Context, streams []active, raw string) {
 		return
 	}
 	for _, st := range streams {
-		captures, err := st.trigger.Match(ptx, s.keys, st.given, s.decryptFor(st.stream.TemplateID))
-		if err != nil {
-			continue
-		}
-		for _, c := range captures {
+		for _, c := range s.captures(st, ptx) {
 			if err := s.spawn(
 				ctx, st, ptx.UnsignedTx.TxOut[c.Output].PkScript, c.Variables,
 			); err != nil {
 				level := log.WarnLevel
 				if errors.Is(err, delegation.ErrIneligible) ||
+					errors.Is(err, delegation.ErrSignerDeprecated) ||
 					errors.Is(err, delegation.ErrInvalidArgs) ||
 					errors.Is(err, delegation.ErrBlocked) ||
 					ctx.Err() != nil {
@@ -199,6 +175,31 @@ func (s *Service) react(ctx context.Context, streams []active, raw string) {
 	}
 }
 
+func (s *Service) captures(st active, ptx *psbt.Packet) []template.Capture {
+	var out []template.Capture
+	var sealing *btcec.PublicKey
+	if s.sealing != nil {
+		sealing = s.sealing.PubKey()
+	}
+	matched := map[int]struct{}{}
+	for _, keys := range s.signers.Candidates(st.emulated) {
+		captures, err := st.trigger.Match(
+			ptx, template.TriggerKeys{Sealing: sealing, Keys: keys}, st.given,
+			s.decryptFor(st.stream.TemplateID),
+		)
+		if err != nil {
+			continue
+		}
+		for _, c := range captures {
+			if _, ok := matched[c.Output]; !ok {
+				matched[c.Output] = struct{}{}
+				out = append(out, c)
+			}
+		}
+	}
+	return out
+}
+
 func (s *Service) spawn(
 	ctx context.Context, st active, output []byte, captured map[string]string,
 ) error {
@@ -208,7 +209,7 @@ func (s *Service) spawn(
 	}
 	d, err := delegation.Spawn(delegation.SpawnParams{
 		Stream: st.stream, Template: tmpl, Output: output, Captured: captured, Now: time.Now(),
-		Keys: s.keys.Keys, Decrypt: s.decryptFor(st.stream.TemplateID), Network: s.network,
+		Signers: s.signers, Decrypt: s.decryptFor(st.stream.TemplateID), Network: s.network,
 	})
 	if err != nil {
 		return err

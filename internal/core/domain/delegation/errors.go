@@ -14,6 +14,10 @@ var (
 	ErrBlocked              = errors.New(
 		"an operator cancelled this delegation: registering it again needs the operator to resume it",
 	)
+	ErrSignerDeprecated = errors.New(
+		"the contract is built on a signer key arkd deprecated, past its cutoff",
+	)
+	ErrNoSigner        = errors.New("no signer key of arkd locks the delegation's inputs")
 	ErrCapReached      = errors.New("cap reached")
 	ErrNotActive       = errors.New("delegation is not active")
 	ErrNotCancelled    = errors.New("delegation is not cancelled")

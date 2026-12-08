@@ -12,7 +12,7 @@ func TestTwoVirtualInputsSpendTogether(t *testing.T) {
 	d := Start(t)
 	doc, err := os.ReadFile("../../internal/core/domain/execution/testdata/virtual_two.json")
 	require.NoError(t, err)
-	w := registerDelegationWith(t, d, registerDoc(t, d, doc), nil)
+	w := registerDelegationWith(t, d, registerDoc(t, d, EmulatedByArkd(doc)), nil)
 	require.Len(t, w.Inputs, 2)
 	require.NotEqual(t, w.Inputs[0].Script, w.Inputs[1].Script)
 	require.NotEmpty(t, w.Inputs[0].Address)
@@ -44,11 +44,11 @@ func TestTwoVirtualInputsSpendTogether(t *testing.T) {
 	}
 }
 
-func TestTwoOnchainInputsAreSignedTogether(t *testing.T) {
+func TestTwoOnchainInputsAreCosignedTogether(t *testing.T) {
 	d := Start(t)
 	doc, err := os.ReadFile("../../internal/core/domain/execution/testdata/onchain_two.json")
 	require.NoError(t, err)
-	w := registerDelegationWith(t, d, registerDoc(t, d, doc), nil)
+	w := registerDelegationWith(t, d, registerDoc(t, d, EmulatedByArkd(doc)), nil)
 	require.Len(t, w.Inputs, 2)
 	require.True(t, w.Inputs[0].Onchain)
 	require.True(t, w.Inputs[1].Onchain)
@@ -70,8 +70,7 @@ func TestTwoOnchainInputsAreSignedTogether(t *testing.T) {
 	require.Equal(t, attempts[0].Txid, txs[0].TxHash().String())
 	require.Equal(t, first, txs[0].TxIn[0].PreviousOutPoint.String())
 	require.Equal(t, second, txs[0].TxIn[1].PreviousOutPoint.String())
-	require.NotEmpty(t, txs[0].TxIn[0].Witness)
-	require.NotEmpty(t, txs[0].TxIn[1].Witness)
+	require.Equal(t, []string{attempts[0].Txid}, d.Arkd.cosigned())
 	require.EqualValues(t, 10_000, txs[0].TxOut[0].Value)
 	var paid int64
 	for _, out := range txs[0].TxOut {

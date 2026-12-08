@@ -31,7 +31,7 @@ func TestDelegationAddThenGet(t *testing.T) {
 	got, err = repo.GetByAddress(t.Context(), w.Inputs[0].Address)
 	require.NoError(t, err)
 	require.Equal(t, &created, got)
-	got, err = repo.GetByFingerprint(t.Context(), w.Fingerprint)
+	got, err = repo.GetByFingerprint(t.Context(), w.Fingerprint, w.Scripts())
 	require.NoError(t, err)
 	require.Equal(t, &created, got)
 }
@@ -47,9 +47,32 @@ func TestDelegationOneActivePerFingerprint(t *testing.T) {
 	require.NoError(t, repo.AddOrUpdate(t.Context(), &first))
 	second := testDelegation("a")
 	require.NoError(t, repo.AddOrUpdate(t.Context(), &second))
-	got, err := repo.GetByFingerprint(t.Context(), "a")
+	got, err := repo.GetByFingerprint(t.Context(), "a", second.Scripts())
 	require.NoError(t, err)
 	require.Equal(t, second.ID, got.ID, "the newest one")
+}
+
+func TestDelegationOneFingerprintUnderOtherScripts(t *testing.T) {
+	repo := testDelegations(t)
+	first := testDelegation("a")
+	require.NoError(t, repo.AddOrUpdate(t.Context(), &first))
+	rotated := testDelegation("a")
+	rotated.Inputs[0].Script, rotated.Inputs[0].Address = "5120bb", "addr-rotated"
+	require.NoError(t, repo.AddOrUpdate(t.Context(), &rotated), "another signer key")
+	twice := testDelegation("a")
+	twice.Inputs[0].Script = "5120bb"
+	require.Error(t, repo.AddOrUpdate(t.Context(), &twice))
+
+	got, err := repo.GetByFingerprint(t.Context(), "a", first.Scripts())
+	require.NoError(t, err)
+	require.Equal(t, first.ID, got.ID)
+	got, err = repo.GetByFingerprint(t.Context(), "a", rotated.Scripts())
+	require.NoError(t, err)
+	require.Equal(t, rotated.ID, got.ID)
+	_, err = repo.GetByFingerprint(t.Context(), "a", []string{"5120cc"})
+	require.ErrorIs(t, err, delegation.ErrDelegationNotFound)
+	_, err = repo.GetByFingerprint(t.Context(), "a", []string{"5120aa", "5120bb"})
+	require.ErrorIs(t, err, delegation.ErrDelegationNotFound)
 }
 
 func TestDelegationGetByAddressPrefersActive(t *testing.T) {
@@ -181,7 +204,7 @@ func TestDelegationNotFound(t *testing.T) {
 	require.ErrorIs(t, err, delegation.ErrDelegationNotFound)
 	_, err = repo.GetByAddress(t.Context(), "nowhere")
 	require.ErrorIs(t, err, delegation.ErrDelegationNotFound)
-	_, err = repo.GetByFingerprint(t.Context(), "none")
+	_, err = repo.GetByFingerprint(t.Context(), "none", nil)
 	require.ErrorIs(t, err, delegation.ErrDelegationNotFound)
 }
 

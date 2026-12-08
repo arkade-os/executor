@@ -155,15 +155,6 @@ func BuildOnchain(
 	return act.Tx, nil
 }
 
-func FinalizeOnchain(signed *psbt.Packet) (*wire.MsgTx, error) {
-	for i := range signed.Inputs {
-		if err := script.FinalizeVtxoScript(signed, i); err != nil {
-			return nil, fmt.Errorf("%w: finalize input %d: %w", ErrBadTx, i, err)
-		}
-	}
-	return psbt.Extract(signed)
-}
-
 // BuildIntent builds the transaction of inst spending coins, one per input in order, and the intent
 // registering it under the batch cosigner key; txs hold the transactions that created the coins.
 func BuildIntent(

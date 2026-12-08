@@ -112,6 +112,12 @@ func (a *ark) SelectAtRegistration(on bool) {
 }
 
 func (a *ark) RegisterIntent(_ context.Context, proof, message string) error {
+	a.mu.Lock()
+	refuse := a.refuse
+	a.mu.Unlock()
+	if refuse != nil {
+		return refuse
+	}
 	if err := a.register(proof, message); err != nil {
 		return err
 	}
