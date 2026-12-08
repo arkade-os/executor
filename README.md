@@ -24,11 +24,10 @@ arkd's signer runs the covenant of every spend and cosigns it, with the key the 
   spending a contract with more covenants than that besides the one it runs is refused.
 - `<EMULATOR_KEY:fn>` is the key of the retired standalone
   [emulator](https://github.com/arkade-os/emulator) tweaked the same way. arkd's signer holds that
-  key as a deprecated key ([Deprecated signer keys](#deprecated-signer-keys)) and signs the leaves
-  naming it, which name `<OPERATOR_KEY>` next to it when virtual or proof, as the contracts in
-  [`templates/emulator/`](templates/emulator) do. The daemon no longer registers those templates
-  at startup: an instance that registered them keeps them and their delegations, and nothing new
-  is built on that key without its `addresses`.
+  key as a deprecated key and signs the leaves naming it, which name `<OPERATOR_KEY>` next to it
+  when virtual or proof, as the contracts in [`templates/emulator/`](templates/emulator) do. The
+  daemon no longer registers those templates at startup: an instance that registered them keeps
+  them and their delegations, and nothing new is built on that key without its `addresses`.
 
 A delegation whose spent leaves name both tweaked keys is refused. The two sets of contracts have
 different addresses: a wallet moves to the leaves naming arkd's own key by registering a delegation
@@ -41,31 +40,6 @@ onchain after one confirmation and for a fee of at most `claim_fee_cap_sat`. The
 coin arkd would refuse to claim: one below `min_claim_sat` or holding less than `min_asset_amount`
 of the asset, and onchain one below `min_claim_sat` plus `claim_fee_cap_sat` or locked with a
 `min_asset_amount`.
-
-## Deprecated signer keys
-
-arkd's signer keeps signing with the keys it rotated away from, the `ARKD_SIGNER_DEPRECATED_KEYS`
-arkd lists in its info, each until an optional cutoff date. The daemon reads them at startup, so
-restart it after arkd's signer changes its keys.
-
-- A delegation keeps running after a rotation. The daemon stores the scripts of a delegation, not
-  the keys they were built on: it looks among arkd's current and deprecated keys for the ones that
-  give those scripts, as `<OPERATOR_KEY>` and, for a template naming `<EMULATOR_KEY:fn>`, as the
-  emulator's key.
-- The standalone emulator is retired: its key is a deprecated key of arkd's signer, which signs the
-  leaves naming it. The delegations and streams built on it keep running on the instances that
-  hold them, until arkd's signer drops that key or its cutoff passes.
-- A registration is built on arkd's current keys. To register a contract built on a deprecated key,
-  or to find its delegation again, give `addresses`, the address of each template input in order:
-  the daemon picks the keys that derive them, and answers `INVALID_ARGUMENT` when none does. The
-  same template and variables under other keys are another delegation. A template naming
-  `<EMULATOR_KEY:fn>` is registered with `addresses` only.
-- Past its cutoff a key is refused, as arkd refuses it in a batch and offchain: a delegation built
-  on it is no longer run, which does not count against its template, a stream spawns nothing under
-  it and a registration answers `FAILED_PRECONDITION` (HTTP 412). An onchain template stays served:
-  arkd cosigns an onchain transaction whatever the cutoff.
-
-`GET /v1/info` returns arkd's current signer key as `operatorPubkey`.
 
 ## Compiler artifacts
 
