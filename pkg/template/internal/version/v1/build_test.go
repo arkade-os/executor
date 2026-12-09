@@ -560,7 +560,7 @@ func TestUnspentCovenants(t *testing.T) {
 		{name: "the spent covenant", template: arkdDefault(t, "renew.json"), spent: "renew"},
 		{
 			name:     "a covenant the spend does not run",
-			template: arkdDefault(t, "renew.json"), spent: "forfeit", want: []string{"renew"},
+			template: arkdDefault(t, "renew.json"), spent: "collabSpend", want: []string{"renew"},
 		},
 		{
 			name:     "a covenant tweaking the standalone emulator's key",
