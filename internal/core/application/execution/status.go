@@ -101,6 +101,15 @@ func (s *Service) Alive(now time.Time) error {
 	return nil
 }
 
+// ArkConnected fails while arkd's batch events are lost.
+func (s *Service) ArkConnected() error {
+	if lostAt := s.batch.lostAtNano.Load(); lostAt != 0 {
+		lost := time.Since(time.Unix(0, lostAt))
+		return fmt.Errorf("batch events lost for %s", lost.Round(time.Second))
+	}
+	return nil
+}
+
 func (s *Service) ChainConnected() error {
 	if s.chainSub == nil || !s.chainSub.Connected() {
 		return errors.New("not connected")

@@ -117,7 +117,7 @@ On both ports, a REST request other than `GET` or `DELETE` carries
 | `EXECUTOR_LANDING_WINDOW` | after a restart or lost batch events, how long an attempt waits to see its coins spent | `5m` |
 | `EXECUTOR_RESERVE` | latest a coin enters a batch before its vtxo expires; at least twice `INTENT_TIMEOUT` | `15m` |
 | `EXECUTOR_TEMPLATE_MAX_FAILURES` | consecutive failed attempts that disable a template | `10` |
-| `EXECUTOR_LOOP_STALL` | how long the loop or arkd's batch events may stay silent before `/healthz` fails | `2m` |
+| `EXECUTOR_LOOP_STALL` | how long the loop may stay silent past a due time before `/healthz` fails | `2m` |
 | `EXECUTOR_MAX_DELEGATIONS` | cap on active client delegations; `0` disables | `500000` |
 | `EXECUTOR_MAX_STREAM_CHILDREN` | cap on active delegations spawned by streams; `0` disables | `10000` |
 | `EXECUTOR_MAX_VARIABLES_BYTES` | size limit of one client delegation's variables; `0` disables | `4096` |

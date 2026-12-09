@@ -74,11 +74,6 @@ func (c *Client) FreshInfo(ctx context.Context) (ports.ArkInfo, error) {
 	return arkInfo(info)
 }
 
-func (c *Client) Ping(ctx context.Context) error {
-	_, err := c.ark.GetInfo(ctx)
-	return err
-}
-
 func (c *Client) RegisterIntent(ctx context.Context, proof, message string) error {
 	txid, err := proofTxid(proof)
 	if err != nil {

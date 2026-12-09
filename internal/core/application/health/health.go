@@ -21,13 +21,12 @@ type Entry struct {
 
 type Checker struct {
 	db      ports.Database
-	ark     ports.Signer
 	loop    *executionapp.Service
 	timeout time.Duration
 }
 
-func NewChecker(db ports.Database, ark ports.Signer, loop *executionapp.Service) *Checker {
-	return &Checker{db: db, ark: ark, loop: loop, timeout: defaultTimeout}
+func NewChecker(db ports.Database, loop *executionapp.Service) *Checker {
+	return &Checker{db: db, loop: loop, timeout: defaultTimeout}
 }
 
 // Check asks every dependency at once, each within a short timeout, and lists the answers in a
@@ -38,7 +37,7 @@ func (c *Checker) Check(ctx context.Context) []Entry {
 		run  func(ctx context.Context) error
 	}{
 		{"db", c.db.Ping},
-		{"arkd", c.ark.Ping},
+		{"arkd", func(context.Context) error { return c.loop.ArkConnected() }},
 		{"electrum", func(context.Context) error { return c.loop.ChainConnected() }},
 		{"loop", func(context.Context) error { return c.loop.Alive(time.Now()) }},
 	}

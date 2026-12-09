@@ -72,15 +72,6 @@ type subscription struct {
 	events  chan clientlib.ScriptEvent
 }
 
-func (a *ark) Ping(context.Context) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.unreachable {
-		return status.Error(codes.Unavailable, "connection refused")
-	}
-	return nil
-}
-
 func (a *ark) FreshInfo(ctx context.Context) (ports.ArkInfo, error) { return a.Info(ctx) }
 
 func (a *ark) Info(context.Context) (ports.ArkInfo, error) {
@@ -152,8 +143,13 @@ func (a *ark) Rotate(key *btcec.PrivateKey, cutoff time.Time) {
 
 func (a *ark) Unreachable(on bool) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	a.unreachable = on
+	a.mu.Unlock()
+	if on {
+		a.LoseBatchEvents()
+	} else {
+		a.ResumeBatchEvents()
+	}
 }
 
 func (a *ark) ChargeIntentFee(sats int) {
