@@ -102,15 +102,14 @@ func (s *Service) build(
 	if err != nil {
 		return nil, nil, err
 	}
-	info, err := s.ark.Info(ctx)
-	if err != nil {
-		return nil, nil, fmt.Errorf("arkd info: %w", err)
-	}
-	fee := template.Fee{Intent: info.IntentFees, Dust: info.Dust}
-	built, err := execution.BuildOffchain(
-		inst.Template, inst.Delegation.Inputs, coins, txs, fee, info.CheckpointTapscript,
-	)
-	if err != nil {
+	var built []delegation.Tx
+	if err := priced(ctx, s.ark, func(info ports.ArkInfo) (err error) {
+		fee := template.Fee{Intent: info.IntentFees, Dust: info.Dust}
+		built, err = execution.BuildOffchain(
+			inst.Template, inst.Delegation.Inputs, coins, txs, fee, info.CheckpointTapscript,
+		)
+		return err
+	}); err != nil {
 		return nil, nil, err
 	}
 	sources := make([]*wire.MsgTx, len(coins))
@@ -238,4 +237,21 @@ func refusesCoins(err error) bool {
 		}
 	}
 	return false
+}
+
+// arkd tells of a fee change only in its answer to a call, and an unaffordable build makes none.
+func priced(ctx context.Context, ark ports.Signer, build func(ports.ArkInfo) error) error {
+	info, err := ark.Info(ctx)
+	if err != nil {
+		return fmt.Errorf("arkd info: %w", err)
+	}
+	err = build(info)
+	if !errors.Is(err, template.ErrUnaffordable) {
+		return err
+	}
+	fresh, freshErr := ark.FreshInfo(ctx)
+	if freshErr != nil {
+		return err
+	}
+	return build(fresh)
 }

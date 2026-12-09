@@ -63,48 +63,15 @@ func (c *Client) Info(ctx context.Context) (ports.ArkInfo, error) {
 	if err != nil {
 		return ports.ArkInfo{}, err
 	}
-	signer, err := parseKey(info.SignerPubKey)
-	if err != nil {
-		return ports.ArkInfo{}, fmt.Errorf("arkd signer key: %w", err)
-	}
-	deprecated, err := deprecatedSigners(info.DeprecatedSignerPubKeys)
-	if err != nil {
-		return ports.ArkInfo{}, err
-	}
-	forfeit, err := parseKey(info.ForfeitPubKey)
-	if err != nil {
-		return ports.ArkInfo{}, fmt.Errorf("arkd forfeit key: %w", err)
-	}
-	addr, err := address.DecodeAddress(info.ForfeitAddress, nil)
-	if err != nil {
-		return ports.ArkInfo{}, fmt.Errorf("arkd forfeit address: %w", err)
-	}
-	forfeitScript, err := txscript.PayToAddrScript(addr)
+	return arkInfo(info)
+}
+
+func (c *Client) FreshInfo(ctx context.Context) (ports.ArkInfo, error) {
+	info, err := c.ark.GetInfo(ctx)
 	if err != nil {
 		return ports.ArkInfo{}, err
 	}
-	unroll, err := hex.DecodeString(info.CheckpointTapscript)
-	if err != nil {
-		return ports.ArkInfo{}, fmt.Errorf("arkd checkpoint tapscript: %w", err)
-	}
-	exitDelay, err := unilateralExitDelay(info.UnilateralExitDelay)
-	if err != nil {
-		return ports.ArkInfo{}, fmt.Errorf("arkd unilateral exit delay: %w", err)
-	}
-	return ports.ArkInfo{
-		Network: clientlib.NetworkFromString(
-			info.Network,
-		),
-		SignerPubkey:        signer,
-		DeprecatedSigners:   deprecated,
-		ForfeitPubkey:       forfeit,
-		ForfeitOutputScript: forfeitScript,
-		Dust:                info.Dust,
-		IntentFees:          info.Fees.IntentFees,
-		CheckpointTapscript: unroll,
-		SessionDuration:     time.Duration(info.SessionDuration) * time.Second,
-		UnilateralExitDelay: exitDelay,
-	}, nil
+	return arkInfo(info)
 }
 
 func (c *Client) Ping(ctx context.Context) error {
@@ -289,4 +256,49 @@ func unilateralExitDelay(delay int64) (arklib.RelativeLocktime, error) {
 		return arklib.RelativeLocktime{}, fmt.Errorf("%d is out of range", delay)
 	}
 	return relativeLocktime(delay), nil
+}
+
+func arkInfo(info *clientlib.Info) (ports.ArkInfo, error) {
+	signer, err := parseKey(info.SignerPubKey)
+	if err != nil {
+		return ports.ArkInfo{}, fmt.Errorf("arkd signer key: %w", err)
+	}
+	deprecated, err := deprecatedSigners(info.DeprecatedSignerPubKeys)
+	if err != nil {
+		return ports.ArkInfo{}, err
+	}
+	forfeit, err := parseKey(info.ForfeitPubKey)
+	if err != nil {
+		return ports.ArkInfo{}, fmt.Errorf("arkd forfeit key: %w", err)
+	}
+	addr, err := address.DecodeAddress(info.ForfeitAddress, nil)
+	if err != nil {
+		return ports.ArkInfo{}, fmt.Errorf("arkd forfeit address: %w", err)
+	}
+	forfeitScript, err := txscript.PayToAddrScript(addr)
+	if err != nil {
+		return ports.ArkInfo{}, err
+	}
+	unroll, err := hex.DecodeString(info.CheckpointTapscript)
+	if err != nil {
+		return ports.ArkInfo{}, fmt.Errorf("arkd checkpoint tapscript: %w", err)
+	}
+	exitDelay, err := unilateralExitDelay(info.UnilateralExitDelay)
+	if err != nil {
+		return ports.ArkInfo{}, fmt.Errorf("arkd unilateral exit delay: %w", err)
+	}
+	return ports.ArkInfo{
+		Network: clientlib.NetworkFromString(
+			info.Network,
+		),
+		SignerPubkey:        signer,
+		DeprecatedSigners:   deprecated,
+		ForfeitPubkey:       forfeit,
+		ForfeitOutputScript: forfeitScript,
+		Dust:                info.Dust,
+		IntentFees:          info.Fees.IntentFees,
+		CheckpointTapscript: unroll,
+		SessionDuration:     time.Duration(info.SessionDuration) * time.Second,
+		UnilateralExitDelay: exitDelay,
+	}, nil
 }

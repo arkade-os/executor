@@ -81,6 +81,8 @@ func (a *ark) Ping(context.Context) error {
 	return nil
 }
 
+func (a *ark) FreshInfo(ctx context.Context) (ports.ArkInfo, error) { return a.Info(ctx) }
+
 func (a *ark) Info(context.Context) (ports.ArkInfo, error) {
 	a.mu.Lock()
 	down, operator := a.unreachable, a.operator.PubKey()
