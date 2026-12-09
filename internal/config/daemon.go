@@ -97,7 +97,7 @@ func NewDaemon(ctx context.Context, cfg Config) (_ *Daemon, err error) {
 	if err := execution.Start(context.Background()); err != nil {
 		return nil, fmt.Errorf("start execution: %w", err)
 	}
-	checker := health.NewChecker(db, ark, execution)
+	checker := health.NewChecker(db, execution)
 	server, err := grpcserver.Listen(
 		ctx,
 		grpcserver.Options{

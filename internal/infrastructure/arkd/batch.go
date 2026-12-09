@@ -102,7 +102,10 @@ func (r *trees) convert(ev clientlib.BatchEventChannel) ports.BatchEvent {
 		return nil
 	}
 	if ev.Connection != nil {
-		if ev.Connection.State == clientlib.StreamConnectionStateReconnected {
+		switch ev.Connection.State {
+		case clientlib.StreamConnectionStateDisconnected:
+			return ports.StreamLost{}
+		case clientlib.StreamConnectionStateReconnected:
 			return ports.StreamReconnected{}
 		}
 		return nil

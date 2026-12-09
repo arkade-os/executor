@@ -34,20 +34,22 @@ func TestStatusAnswersWhileArkdIsUnreachable(t *testing.T) {
 	st, err := d.Admin.GetStatus(t.Context(), &executorv1.GetStatusRequest{})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), st.GetActive())
-	health, err = d.Admin.GetHealth(t.Context(), &executorv1.GetHealthRequest{})
-	require.NoError(t, err)
-	require.False(t, health.GetHealthy())
+	require.Eventually(t, func() bool {
+		health, err = d.Admin.GetHealth(t.Context(), &executorv1.GetHealthRequest{})
+		require.NoError(t, err)
+		return !health.GetHealthy()
+	}, 5*time.Second, 20*time.Millisecond)
 	for _, e := range health.GetEntries() {
 		if e.GetName() == "arkd" {
 			require.False(t, e.GetHealthy())
-			require.Contains(t, e.GetError(), "connection refused")
+			require.Contains(t, e.GetError(), "batch events lost")
 			continue
 		}
 		require.True(t, e.GetHealthy(), "%s: %s", e.GetName(), e.GetError())
 	}
 	code, body = get(t, d.AdminURL+"/v1/admin/health")
 	require.Equal(t, http.StatusOK, code, string(body))
-	require.Contains(t, string(body), "connection refused")
+	require.Contains(t, string(body), "batch events lost")
 
 	d.Chain.Drop()
 	health, err = d.Admin.GetHealth(t.Context(), &executorv1.GetHealthRequest{})
@@ -59,8 +61,14 @@ func TestHealthzFollowsArkd(t *testing.T) {
 	d := Start(t)
 	d.Arkd.Unreachable(true)
 
-	code, body := get(t, d.AdminURL+"/healthz")
-	require.Equal(t, http.StatusServiceUnavailable, code, string(body))
+	var (
+		code int
+		body []byte
+	)
+	require.Eventually(t, func() bool {
+		code, body = get(t, d.AdminURL+"/healthz")
+		return code == http.StatusServiceUnavailable
+	}, 5*time.Second, 20*time.Millisecond)
 	var got struct {
 		Healthy bool              `json:"healthy"`
 		Checks  map[string]string `json:"checks"`
@@ -69,11 +77,13 @@ func TestHealthzFollowsArkd(t *testing.T) {
 	require.False(t, got.Healthy)
 	require.Equal(t, "ok", got.Checks["db"])
 	require.Equal(t, "ok", got.Checks["loop"])
-	require.Contains(t, got.Checks["arkd"], "connection refused")
+	require.Contains(t, got.Checks["arkd"], "batch events lost")
 
 	d.Arkd.Unreachable(false)
-	code, body = get(t, d.AdminURL+"/healthz")
-	require.Equal(t, http.StatusOK, code, string(body))
+	require.Eventually(t, func() bool {
+		code, body = get(t, d.AdminURL+"/healthz")
+		return code == http.StatusOK
+	}, 5*time.Second, 20*time.Millisecond, string(body))
 	require.NoError(t, json.Unmarshal(body, &got))
 	require.True(t, got.Healthy)
 }
@@ -175,7 +185,9 @@ func TestMetricsFollowACoin(t *testing.T) {
 	}, 5*time.Second, 50*time.Millisecond)
 
 	d.Arkd.Unreachable(true)
-	require.Equal(t, "0", metric(t, d, `executor_dependency_up{name="arkd"}`))
+	require.Eventually(t, func() bool {
+		return metric(t, d, `executor_dependency_up{name="arkd"}`) == "0"
+	}, 5*time.Second, 20*time.Millisecond)
 	require.Equal(t, "1", metric(t, d, `executor_dependency_up{name="db"}`))
 	require.Equal(
 		t, "1", metric(t, d, "executor_delegations_active"), "the gauges do not need arkd",

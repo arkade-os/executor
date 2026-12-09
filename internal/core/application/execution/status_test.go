@@ -54,6 +54,27 @@ func TestAliveFailsOnceTheBatchEventsAreLostForLong(t *testing.T) {
 	}
 }
 
+func TestArkConnected(t *testing.T) {
+	s := NewService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, Limits{})
+	tests := []struct {
+		name      string
+		lostAt    time.Time
+		connected bool
+	}{
+		{name: "followed", connected: true},
+		{name: "lost", lostAt: time.Now()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s.batch.lostAtNano.Store(0)
+			if !tt.lostAt.IsZero() {
+				s.batch.lostAtNano.Store(tt.lostAt.UnixNano())
+			}
+			require.Equal(t, tt.connected, s.ArkConnected() == nil)
+		})
+	}
+}
+
 func TestForecast(t *testing.T) {
 	now := time.Now()
 	day := 24 * time.Hour

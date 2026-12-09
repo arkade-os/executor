@@ -52,6 +52,9 @@ func TestConvertBatchEvents(t *testing.T) {
 	r := trees{intents: &intents{}}
 	require.Nil(t, r.convert(clientlib.BatchEventChannel{Err: errors.New("stream cut")}))
 	require.Equal(
+		t, ports.StreamLost{}, r.convert(connection(clientlib.StreamConnectionStateDisconnected)),
+	)
+	require.Equal(
 		t, ports.StreamReconnected{},
 		r.convert(connection(clientlib.StreamConnectionStateReconnected)),
 	)
