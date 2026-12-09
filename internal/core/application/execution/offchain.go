@@ -102,9 +102,13 @@ func (s *Service) build(
 	if err != nil {
 		return nil, nil, err
 	}
-	fee := template.Fee{Intent: s.info.IntentFees, Dust: s.info.Dust}
+	info, err := s.ark.Info(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("arkd info: %w", err)
+	}
+	fee := template.Fee{Intent: info.IntentFees, Dust: info.Dust}
 	built, err := execution.BuildOffchain(
-		inst.Template, inst.Delegation.Inputs, coins, txs, fee, s.info.CheckpointTapscript,
+		inst.Template, inst.Delegation.Inputs, coins, txs, fee, info.CheckpointTapscript,
 	)
 	if err != nil {
 		return nil, nil, err

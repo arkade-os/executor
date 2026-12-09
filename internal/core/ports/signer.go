@@ -28,6 +28,8 @@ type ArkInfo struct {
 // Signer is arkd's batch and offchain protocols; psbts pass through base64-encoded.
 type Signer interface {
 	Info(ctx context.Context) (ArkInfo, error)
+	// Ping reaches arkd, where Info may answer from a cache.
+	Ping(ctx context.Context) error
 	// RegisterIntent queues the intent for a batch; the core names it by the txid of its proof.
 	RegisterIntent(ctx context.Context, proof, message string) error
 	// ConfirmRegistration confirms the intent of proofTxid, which a batch selected.

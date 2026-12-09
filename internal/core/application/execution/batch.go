@@ -353,7 +353,12 @@ func (b *batchWorker) signing(ev ports.TreeSigningStarted) {
 		b.abort(errors.New("commitment tx has no batch output"))
 		return
 	}
-	root, err := sweepTapTreeRoot(b.s.info.ForfeitPubkey, r.expiry)
+	info, err := b.s.ark.Info(b.s.ctx)
+	if err != nil {
+		b.abort(fmt.Errorf("arkd info: %w", err))
+		return
+	}
+	root, err := sweepTapTreeRoot(info.ForfeitPubkey, r.expiry)
 	if err != nil {
 		b.abort(err)
 		return
@@ -361,7 +366,7 @@ func (b *batchWorker) signing(ev ports.TreeSigningStarted) {
 	if r.session != nil || !slices.Contains(ev.CosignersPubkeys, b.s.batchCosigner) {
 		return
 	}
-	if err := b.checkTree(r, commitment, ev.VtxoTree); err != nil {
+	if err := b.checkTree(r, commitment, ev.VtxoTree, info.ForfeitPubkey); err != nil {
 		b.abort(err)
 		return
 	}
@@ -400,13 +405,13 @@ func (b *batchWorker) signatures(ev ports.TreeNoncesAggregated) {
 }
 
 func (b *batchWorker) checkTree(
-	r *current, commitment *psbt.Packet, vtxoTree *tree.TxTree,
+	r *current, commitment *psbt.Packet, vtxoTree *tree.TxTree, forfeit *btcec.PublicKey,
 ) error {
 	if vtxoTree == nil {
 		return errors.New("batch has no vtxo tree")
 	}
 	if err := tree.ValidateVtxoTree(
-		vtxoTree, commitment, b.s.info.ForfeitPubkey, r.expiry,
+		vtxoTree, commitment, forfeit, r.expiry,
 	); err != nil {
 		return fmt.Errorf("vtxo tree: %w", err)
 	}
@@ -468,11 +473,15 @@ func (b *batchWorker) finalization(ev ports.BatchFinalization) {
 		b.abort(err)
 		return
 	}
+	info, err := b.s.ark.Info(b.s.ctx)
+	if err != nil {
+		b.abort(fmt.Errorf("arkd info: %w", err))
+		return
+	}
 	forfeits := make([][]string, len(r.intents))
 	for i, h := range r.intents {
-		var err error
 		if forfeits[i], err = h.intent.Forfeits(
-			ev.Connectors, b.s.info.ForfeitOutputScript,
+			ev.Connectors, info.ForfeitOutputScript,
 		); err != nil {
 			b.abort(err)
 			return
