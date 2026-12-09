@@ -64,8 +64,12 @@ func (s *Service) buildOnchain(
 	if err != nil {
 		return nil, fmt.Errorf("fee rate: %w", err)
 	}
+	info, err := s.ark.Info(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("arkd info: %w", err)
+	}
 	fee := template.Fee{
-		Dust:    s.info.Dust,
+		Dust:    info.Dust,
 		Onchain: func(vsize int) uint64 { return uint64(math.Ceil(rate * float64(vsize))) },
 	}
 	return execution.BuildOnchain(inst.Template, inst.Delegation.Inputs, coins, txs, fee)

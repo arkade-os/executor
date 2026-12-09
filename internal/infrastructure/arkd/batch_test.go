@@ -13,6 +13,7 @@ import (
 	"github.com/arkade-os/arkd/pkg/ark-lib/tree"
 	clientlib "github.com/arkade-os/arkd/pkg/client-lib"
 	"github.com/arkade-os/executor/internal/core/ports"
+	"github.com/arkade-os/executor/internal/infrastructure/arkd/arkclient"
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/wire/v2"
 	"github.com/stretchr/testify/require"
@@ -280,7 +281,7 @@ func register(m *intents, proofTxid, id string) {
 }
 
 type streams struct {
-	clientlib.Client
+	arkclient.Client
 	open []chan clientlib.BatchEventChannel
 }
 

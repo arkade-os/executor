@@ -7,35 +7,28 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
-	"net"
 	"strings"
 	"time"
 
-	arkv1 "github.com/arkade-os/arkd/api-spec/protobuf/gen/ark/v1"
 	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
 	"github.com/arkade-os/arkd/pkg/ark-lib/tree"
 	clientlib "github.com/arkade-os/arkd/pkg/client-lib"
-	"github.com/arkade-os/arkd/pkg/client-lib/client"
 	"github.com/arkade-os/arkd/pkg/client-lib/indexer"
 	"github.com/arkade-os/executor/internal/core/domain/delegation"
 	"github.com/arkade-os/executor/internal/core/ports"
+	"github.com/arkade-os/executor/internal/infrastructure/arkd/arkclient"
 	"github.com/btcsuite/btcd/address/v2"
 	"github.com/btcsuite/btcd/btcec/v2"
 	"github.com/btcsuite/btcd/psbt/v2"
 	"github.com/btcsuite/btcd/txscript/v2"
 	"github.com/btcsuite/btcd/wire/v2"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 // Client is arkd and its indexer, both served at one URL.
 type Client struct {
 	*Indexer
-	ark             clientlib.Client
-	conn            *grpc.ClientConn
-	onchainCosigner arkv1.ArkServiceClient
-	intents         intents
+	ark     arkclient.Client
+	intents intents
 }
 
 type TransactionStream interface {
@@ -53,7 +46,7 @@ func NewIndexer(indexer clientlib.Indexer, stream TransactionStream) *Indexer {
 
 func NewClient(url string) (*Client, error) {
 	url = strings.TrimSuffix(url, "/")
-	ark, err := client.NewClient(url, "executord")
+	ark, err := arkclient.NewClient(url, "executord")
 	if err != nil {
 		return nil, fmt.Errorf("connect to arkd: %w", err)
 	}
@@ -62,66 +55,28 @@ func NewClient(url string) (*Client, error) {
 		ark.Close()
 		return nil, fmt.Errorf("connect to the indexer: %w", err)
 	}
-	target, creds := grpcTarget(url)
-	conn, err := grpc.NewClient(target, grpc.WithTransportCredentials(creds))
-	if err != nil {
-		idx.Close()
-		ark.Close()
-		return nil, fmt.Errorf("connect to arkd: %w", err)
-	}
-	return &Client{
-		Indexer: NewIndexer(idx, ark), ark: ark, conn: conn,
-		onchainCosigner: arkv1.NewArkServiceClient(conn),
-	}, nil
+	return &Client{Indexer: NewIndexer(idx, ark), ark: ark}, nil
 }
 
 func (c *Client) Info(ctx context.Context) (ports.ArkInfo, error) {
+	info, err := c.ark.GetCachedInfo(ctx)
+	if err != nil {
+		return ports.ArkInfo{}, err
+	}
+	return arkInfo(info)
+}
+
+func (c *Client) FreshInfo(ctx context.Context) (ports.ArkInfo, error) {
 	info, err := c.ark.GetInfo(ctx)
 	if err != nil {
 		return ports.ArkInfo{}, err
 	}
-	signer, err := parseKey(info.SignerPubKey)
-	if err != nil {
-		return ports.ArkInfo{}, fmt.Errorf("arkd signer key: %w", err)
-	}
-	deprecated, err := deprecatedSigners(info.DeprecatedSignerPubKeys)
-	if err != nil {
-		return ports.ArkInfo{}, err
-	}
-	forfeit, err := parseKey(info.ForfeitPubKey)
-	if err != nil {
-		return ports.ArkInfo{}, fmt.Errorf("arkd forfeit key: %w", err)
-	}
-	addr, err := address.DecodeAddress(info.ForfeitAddress, nil)
-	if err != nil {
-		return ports.ArkInfo{}, fmt.Errorf("arkd forfeit address: %w", err)
-	}
-	forfeitScript, err := txscript.PayToAddrScript(addr)
-	if err != nil {
-		return ports.ArkInfo{}, err
-	}
-	unroll, err := hex.DecodeString(info.CheckpointTapscript)
-	if err != nil {
-		return ports.ArkInfo{}, fmt.Errorf("arkd checkpoint tapscript: %w", err)
-	}
-	exitDelay, err := unilateralExitDelay(info.UnilateralExitDelay)
-	if err != nil {
-		return ports.ArkInfo{}, fmt.Errorf("arkd unilateral exit delay: %w", err)
-	}
-	return ports.ArkInfo{
-		Network: clientlib.NetworkFromString(
-			info.Network,
-		),
-		SignerPubkey:        signer,
-		DeprecatedSigners:   deprecated,
-		ForfeitPubkey:       forfeit,
-		ForfeitOutputScript: forfeitScript,
-		Dust:                info.Dust,
-		IntentFees:          info.Fees.IntentFees,
-		CheckpointTapscript: unroll,
-		SessionDuration:     time.Duration(info.SessionDuration) * time.Second,
-		UnilateralExitDelay: exitDelay,
-	}, nil
+	return arkInfo(info)
+}
+
+func (c *Client) Ping(ctx context.Context) error {
+	_, err := c.ark.GetInfo(ctx)
+	return err
 }
 
 func (c *Client) RegisterIntent(ctx context.Context, proof, message string) error {
@@ -172,11 +127,7 @@ func (c *Client) FinalizeTx(ctx context.Context, arkTxid string, checkpoints []s
 }
 
 func (c *Client) CosignOnchainTx(ctx context.Context, tx string) (string, error) {
-	resp, err := c.onchainCosigner.CosignOnchainTx(ctx, &arkv1.CosignOnchainTxRequest{Tx: tx})
-	if err != nil {
-		return "", err
-	}
-	return resp.GetTxid(), nil
+	return c.ark.CosignOnchainTx(ctx, tx)
 }
 
 func (w *Indexer) Vtxos(
@@ -260,19 +211,6 @@ func (w *Indexer) Transactions(ctx context.Context) (<-chan string, func(), erro
 func (c *Client) Close() {
 	c.indexer.Close()
 	c.ark.Close()
-	_ = c.conn.Close()
-}
-
-func grpcTarget(url string) (string, credentials.TransportCredentials) {
-	creds, port := insecure.NewCredentials(), "80"
-	if strings.HasPrefix(url, "https://") {
-		creds, port = credentials.NewTLS(nil), "443"
-	}
-	target := strings.TrimPrefix(strings.TrimPrefix(url, "https://"), "http://")
-	if _, _, err := net.SplitHostPort(target); err != nil {
-		target = net.JoinHostPort(strings.Trim(target, "[]"), port)
-	}
-	return target, creds
 }
 
 // toOutput reads a vtxo as an output: a swept or unrolled one is gone too, and what spent it is the
@@ -318,4 +256,49 @@ func unilateralExitDelay(delay int64) (arklib.RelativeLocktime, error) {
 		return arklib.RelativeLocktime{}, fmt.Errorf("%d is out of range", delay)
 	}
 	return relativeLocktime(delay), nil
+}
+
+func arkInfo(info *clientlib.Info) (ports.ArkInfo, error) {
+	signer, err := parseKey(info.SignerPubKey)
+	if err != nil {
+		return ports.ArkInfo{}, fmt.Errorf("arkd signer key: %w", err)
+	}
+	deprecated, err := deprecatedSigners(info.DeprecatedSignerPubKeys)
+	if err != nil {
+		return ports.ArkInfo{}, err
+	}
+	forfeit, err := parseKey(info.ForfeitPubKey)
+	if err != nil {
+		return ports.ArkInfo{}, fmt.Errorf("arkd forfeit key: %w", err)
+	}
+	addr, err := address.DecodeAddress(info.ForfeitAddress, nil)
+	if err != nil {
+		return ports.ArkInfo{}, fmt.Errorf("arkd forfeit address: %w", err)
+	}
+	forfeitScript, err := txscript.PayToAddrScript(addr)
+	if err != nil {
+		return ports.ArkInfo{}, err
+	}
+	unroll, err := hex.DecodeString(info.CheckpointTapscript)
+	if err != nil {
+		return ports.ArkInfo{}, fmt.Errorf("arkd checkpoint tapscript: %w", err)
+	}
+	exitDelay, err := unilateralExitDelay(info.UnilateralExitDelay)
+	if err != nil {
+		return ports.ArkInfo{}, fmt.Errorf("arkd unilateral exit delay: %w", err)
+	}
+	return ports.ArkInfo{
+		Network: clientlib.NetworkFromString(
+			info.Network,
+		),
+		SignerPubkey:        signer,
+		DeprecatedSigners:   deprecated,
+		ForfeitPubkey:       forfeit,
+		ForfeitOutputScript: forfeitScript,
+		Dust:                info.Dust,
+		IntentFees:          info.Fees.IntentFees,
+		CheckpointTapscript: unroll,
+		SessionDuration:     time.Duration(info.SessionDuration) * time.Second,
+		UnilateralExitDelay: exitDelay,
+	}, nil
 }

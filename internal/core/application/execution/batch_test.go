@@ -357,12 +357,10 @@ func TestCheckTree(t *testing.T) {
 				&wire.OutPoint{Hash: tx.TxHash()}, tc.leaves, root, expiry,
 			)
 			require.NoError(t, err)
-			b := &batchWorker{
-				s: &Service{info: ports.ArkInfo{ForfeitPubkey: forfeit}, batchCosignerKey: ours},
-			}
+			b := &batchWorker{s: &Service{batchCosignerKey: ours}}
 			r := &current{expiry: expiry, intents: []*registration{tc.intent}}
 
-			err = b.checkTree(r, commitment, vtxoTree)
+			err = b.checkTree(r, commitment, vtxoTree, forfeit)
 			if tc.expected == "" {
 				require.NoError(t, err)
 				return

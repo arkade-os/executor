@@ -38,7 +38,7 @@ func (c *Checker) Check(ctx context.Context) []Entry {
 		run  func(ctx context.Context) error
 	}{
 		{"db", c.db.Ping},
-		{"arkd", func(ctx context.Context) error { _, err := c.ark.Info(ctx); return err }},
+		{"arkd", c.ark.Ping},
 		{"electrum", func(context.Context) error { return c.loop.ChainConnected() }},
 		{"loop", func(context.Context) error { return c.loop.Alive(time.Now()) }},
 	}

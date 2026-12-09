@@ -72,6 +72,17 @@ type subscription struct {
 	events  chan clientlib.ScriptEvent
 }
 
+func (a *ark) Ping(context.Context) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.unreachable {
+		return status.Error(codes.Unavailable, "connection refused")
+	}
+	return nil
+}
+
+func (a *ark) FreshInfo(ctx context.Context) (ports.ArkInfo, error) { return a.Info(ctx) }
+
 func (a *ark) Info(context.Context) (ports.ArkInfo, error) {
 	a.mu.Lock()
 	down, operator := a.unreachable, a.operator.PubKey()

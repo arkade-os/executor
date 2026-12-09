@@ -69,7 +69,6 @@ type Service struct {
 	attempts         delegation.AttemptRepository
 	summaries        ports.SummaryRepository
 	limits           Limits
-	info             ports.ArkInfo
 	nextDue          time.Time // the next coin to become ready, zero when none will
 	dispatched       time.Time
 	sub              ports.Subscription
@@ -187,7 +186,6 @@ func (s *Service) Start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("arkd info: %w", err)
 	}
-	s.info = info
 	s.session = execution.Session{
 		Duration: info.SessionDuration, MaxIntents: s.limits.IntentsPerBatch,
 	}

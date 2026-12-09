@@ -52,12 +52,12 @@ type arkStub struct {
 	wait bool
 }
 
-func (a arkStub) Info(ctx context.Context) (ports.ArkInfo, error) {
+func (a arkStub) Ping(ctx context.Context) error {
 	if a.wait {
 		<-ctx.Done()
-		return ports.ArkInfo{}, ctx.Err()
+		return ctx.Err()
 	}
-	return ports.ArkInfo{}, a.err
+	return a.err
 }
 
 func newLoop() *executionapp.Service {
