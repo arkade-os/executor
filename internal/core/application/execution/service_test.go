@@ -14,6 +14,7 @@ import (
 	"github.com/arkade-os/emulator/pkg/arkade"
 	delegationapp "github.com/arkade-os/executor/internal/core/application/delegation"
 	"github.com/arkade-os/executor/internal/core/domain/delegation"
+	"github.com/arkade-os/executor/internal/core/domain/execution"
 	"github.com/arkade-os/executor/internal/core/ports"
 	"github.com/arkade-os/executor/pkg/template"
 	"github.com/arkade-os/executor/pkg/template/artifact"
@@ -115,6 +116,54 @@ func TestDueAtOnchainWaitsForConfirmations(t *testing.T) {
 	c.Confirmations = 1
 	require.Equal(t, c.CreatedAt, dueAt(inst, c, now))
 	require.False(t, early(inst, []delegation.Coin{c}, now))
+}
+
+func TestUrgent(t *testing.T) {
+	owner, err := btcec.NewPrivateKey()
+	require.NoError(t, err)
+	coins := []delegation.Coin{{Outpoint: strings.Repeat("ab", 32) + ":0", Amount: 1000}}
+	for _, tc := range []struct {
+		name     string
+		inst     *template.Instance
+		expected bool
+	}{
+		{
+			name: "renewal",
+			inst: instance(t, templates.EmulatorTemplates["renew.json"], map[string]string{
+				"owner":          hex.EncodeToString(owner.PubKey().SerializeCompressed()),
+				"exit_delay":     scriptNum(1<<22 | 1),
+				"renewal_window": scriptNum(1024),
+				"max_fee":        scriptNum(1000),
+			}),
+		},
+		{name: "no expiry schedule", inst: instance(t, fixture(t, "minimal.json"), nil), expected: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.expected, urgent(tc.inst, coins))
+		})
+	}
+}
+
+func TestEnqueue(t *testing.T) {
+	reserve := 15 * time.Minute
+	c := delegation.Coin{
+		Outpoint: strings.Repeat("ab", 32) + ":0", DelegationID: 1, Amount: 1000,
+		Due: now, ExpiresAt: now.Add(24 * time.Hour),
+	}
+	for _, tc := range []struct {
+		name     string
+		urgent   bool
+		deadline time.Time
+	}{
+		{name: "renewal", deadline: c.ExpiresAt.Add(-reserve)},
+		{name: "urgent", urgent: true, deadline: now},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Service{entries: map[int64]execution.Entry{}, limits: Limits{Reserve: reserve}}
+			s.enqueue(intentReady{coins: []delegation.Coin{c}, urgent: tc.urgent})
+			require.Equal(t, tc.deadline, s.entries[c.DelegationID].Deadline)
+		})
+	}
 }
 
 // instance instantiates doc with variables, hex-encoded, under fresh keys.

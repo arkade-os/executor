@@ -150,7 +150,10 @@ type skipped struct {
 }
 
 // intentReady says every coin of an intent delegation is ready for a batch.
-type intentReady struct{ coins []delegation.Coin }
+type intentReady struct {
+	coins  []delegation.Coin
+	urgent bool
+}
 
 // selected says batches took these delegations' intents.
 type selected struct{ delegations []int64 }

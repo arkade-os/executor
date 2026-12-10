@@ -7,7 +7,8 @@ a delegation on the addresses of its template inputs; every spend is co-signed o
 the template's covenant, by arkd's signer.
 
 The default templates are registered at startup: `renew`, `board` (non-interactive boarding), `htlc`
-and `htlc_onchain` (the receiver's claim of an HTLC, virtual or onchain).
+and `htlc_onchain` (the receiver's claim of an HTLC, virtual or onchain), and `collab_exit` (a
+non-interactive collaborative exit to a segwit address).
 
 ## Emulation
 
@@ -130,12 +131,15 @@ On both ports, a REST request other than `GET` or `DELETE` carries
 
 - **Batching.** A coin's deadline is the later of its due time and its expiry minus `RESERVE`.
   Renewals due by the earliest deadline share one batch, split over consecutive batches above
-  `INTENTS_PER_BATCH`. A boarding coin is registered as soon as its deposit has the confirmations
-  its template asks for. `GET /v1/admin/status` shows the queue, the planned batches and the coins
-  forecast to miss their deadline.
+  `INTENTS_PER_BATCH`. A coin whose template schedules it otherwise than before its expiry, such as
+  a `collab_exit` payment, goes in the next batch. A boarding coin is registered as soon as its
+  deposit has the confirmations its template asks for. `GET /v1/admin/status` shows the queue, the
+  planned batches and the coins forecast to miss their deadline.
 - **Batch checks.** Before it cosigns a batch, the daemon checks that arkd's tree pays every
   output it registered, with its assets, in leaves its batch cosigner key signs from the root
-  down, and that the commitment transaction pays the onchain outputs. It does not join a batch
+  down, and that the commitment transaction pays the onchain outputs. A batch whose intents of ours
+  only pay onchain has no tree to sign: that check runs on the finalization's commitment
+  transaction, before any forfeit. It does not join a batch
   whose expiry is below `MIN_BATCH_EXPIRY`: the intents are queued again.
 - **Caps.** A registration that meets a full cap first makes room among the delegations serving no
   coin, and is refused only when none qualifies. A delegation holding an unspent coin is never

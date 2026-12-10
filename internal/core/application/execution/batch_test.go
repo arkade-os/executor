@@ -124,9 +124,25 @@ func TestCheckFinalization(t *testing.T) {
 		return &tree.TxTree{Root: packet}
 	}
 
+	exit := payTo(t, 5_000, 8)
+	paying := func(outs ...*wire.TxOut) string {
+		tx := wire.NewMsgTx(2)
+		tx.AddTxIn(wire.NewTxIn(&wire.OutPoint{Index: 7}, nil, nil))
+		for _, out := range outs {
+			tx.AddTxOut(out)
+		}
+		p, err := psbt.NewFromUnsignedTx(tx)
+		require.NoError(t, err)
+		encoded, err := p.B64Encode()
+		require.NoError(t, err)
+		return encoded
+	}
+	onchainOnly := []*registration{intentOf(t, nil, nil, []*wire.TxOut{exit})}
+
 	for _, tc := range []struct {
 		name     string
 		signed   string
+		intents  []*registration
 		event    ports.BatchFinalization
 		expected string
 	}{
@@ -162,9 +178,29 @@ func TestCheckFinalization(t *testing.T) {
 			event:    ports.BatchFinalization{},
 			expected: "no commitment",
 		},
+		{
+			name:    "nothing signed, onchain outputs paid",
+			intents: onchainOnly,
+			event:   ports.BatchFinalization{CommitmentTx: paying(exit)},
+		},
+		{
+			name:     "nothing signed, onchain output missing",
+			intents:  onchainOnly,
+			event:    ports.BatchFinalization{CommitmentTx: commitment},
+			expected: "onchain outputs",
+		},
+		{
+			name:    "nothing signed, onchain output paid short",
+			intents: onchainOnly,
+			event: ports.BatchFinalization{
+				CommitmentTx: paying(wire.NewTxOut(exit.Value-1, exit.PkScript)),
+			},
+			expected: "onchain outputs",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := (&current{commitment: tc.signed}).checkFinalization(tc.event)
+			r := &current{commitment: tc.signed, intents: tc.intents}
+			err := r.checkFinalization(tc.event)
 			if tc.expected == "" {
 				require.NoError(t, err)
 				return
@@ -366,6 +402,25 @@ func TestCheckTree(t *testing.T) {
 				return
 			}
 			require.ErrorContains(t, err, tc.expected)
+		})
+	}
+}
+
+func TestOnchainOnly(t *testing.T) {
+	exit, vtxo := payTo(t, 5_000, 8), payTo(t, 10_000, 6)
+	for _, tc := range []struct {
+		name     string
+		offchain []*wire.TxOut
+		expected bool
+	}{
+		{name: "onchain outputs only", expected: true},
+		{name: "an output in the vtxo tree", offchain: []*wire.TxOut{vtxo}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &current{
+				intents: []*registration{intentOf(t, tc.offchain, nil, []*wire.TxOut{exit})},
+			}
+			require.Equal(t, tc.expected, r.onchainOnly())
 		})
 	}
 }

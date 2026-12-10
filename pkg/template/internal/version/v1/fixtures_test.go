@@ -226,6 +226,29 @@ func TestRenewalDueAt(t *testing.T) {
 	)
 }
 
+func TestExpiryLead(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		fixture  string
+		vars     map[string][]byte
+		expected time.Duration
+	}{
+		{
+			name: "renewal window", fixture: "renew.json", vars: defaultParams(t).vars(t),
+			expected: 1024 * time.Second,
+		},
+		{name: "no expiry schedule", fixture: "minimal.json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inst, err := parseFixture(t, tc.fixture).Instantiate(
+				model.Context{Keys: testKeys(t), Variables: tc.vars},
+			)
+			require.NoError(t, err)
+			require.Equal(t, tc.expected, inst.ExpiryLead(0))
+		})
+	}
+}
+
 func TestRenewalVariableRanges(t *testing.T) {
 	renewal := parseFixture(t, "renew.json")
 	for name, edit := range map[string]func(map[string][]byte){

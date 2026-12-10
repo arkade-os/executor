@@ -415,16 +415,13 @@ func (b *batchWorker) checkTree(
 	); err != nil {
 		return fmt.Errorf("vtxo tree: %w", err)
 	}
-	var wanted, onchain []delivery
+	var wanted []delivery
 	for _, h := range r.intents {
 		outputs, err := deliveriesOf(h.intent.Tx.UnsignedTx)
 		if err != nil {
 			return fmt.Errorf("intent %s: %w", h.proofTxid(), err)
 		}
 		wanted = append(wanted, outputs[:len(h.intent.Outputs)]...)
-		for _, out := range h.intent.Onchain {
-			onchain = append(onchain, delivery{out: out})
-		}
 	}
 	delivered, err := cosignedLeaves(
 		vtxoTree, schnorr.SerializePubKey(b.s.batchCosignerKey.PubKey()),
@@ -434,6 +431,16 @@ func (b *batchWorker) checkTree(
 	}
 	if !delivers(delivered, wanted) {
 		return errors.New("vtxo tree does not deliver the outputs under the batch cosigner key")
+	}
+	return r.checkOnchain(commitment)
+}
+
+func (r *current) checkOnchain(commitment *psbt.Packet) error {
+	var onchain []delivery
+	for _, h := range r.intents {
+		for _, out := range h.intent.Onchain {
+			onchain = append(onchain, delivery{out: out})
+		}
 	}
 	paid := make([]delivery, len(commitment.UnsignedTx.TxOut))
 	for i, out := range commitment.UnsignedTx.TxOut {
@@ -445,13 +452,22 @@ func (b *batchWorker) checkTree(
 	return nil
 }
 
+func (r *current) onchainOnly() bool {
+	inTree := func(h *registration) bool { return len(h.intent.Outputs) > 0 }
+	return !slices.ContainsFunc(r.intents, inTree)
+}
+
 func (r *current) checkFinalization(ev ports.BatchFinalization) error {
 	commitment, err := psbt.NewFromRawBytes(strings.NewReader(ev.CommitmentTx), true)
 	if err != nil || commitment.UnsignedTx == nil {
 		return errors.New("finalization has no commitment tx")
 	}
 	txid := commitment.UnsignedTx.TxHash()
-	if txid.String() != r.commitment {
+	if r.commitment == "" {
+		if err := r.checkOnchain(commitment); err != nil {
+			return err
+		}
+	} else if txid.String() != r.commitment {
 		return errors.New("finalization commitment tx differs from the one signed")
 	}
 	if ev.ConnectorTree != nil {
@@ -466,7 +482,7 @@ func (r *current) checkFinalization(ev ports.BatchFinalization) error {
 
 func (b *batchWorker) finalization(ev ports.BatchFinalization) {
 	r := b.inFlight
-	if r == nil || r.id != ev.ID || r.session == nil {
+	if r == nil || r.id != ev.ID || r.session == nil && !r.onchainOnly() {
 		return
 	}
 	if err := r.checkFinalization(ev); err != nil {
@@ -582,6 +598,9 @@ func (b *batchWorker) expire(now time.Time) {
 
 func (s *Service) enqueue(ev intentReady) {
 	e := execution.NewEntry(ev.coins, s.limits.Reserve)
+	if ev.urgent {
+		e.Deadline = e.Due
+	}
 	if _, ok := s.entries[e.DelegationID]; !ok {
 		s.entries[e.DelegationID] = e
 		log.WithFields(log.Fields{"delegation": e.DelegationID, "deadline": e.Deadline}).

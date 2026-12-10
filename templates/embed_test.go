@@ -7,8 +7,25 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/arkade-os/executor/pkg/template"
+	"github.com/arkade-os/executor/pkg/template/artifact"
 	"github.com/stretchr/testify/require"
 )
+
+func TestTemplates(t *testing.T) {
+	byID := map[string][]byte{}
+	for _, doc := range Artifacts {
+		a, err := artifact.Parse(doc)
+		require.NoError(t, err)
+		byID[a.ID()] = doc
+	}
+	for name, doc := range Templates {
+		t.Run(name, func(t *testing.T) {
+			_, err := template.Parse(doc, byID)
+			require.NoError(t, err)
+		})
+	}
+}
 
 func TestArtifacts(t *testing.T) {
 	sources, err := filepath.Glob("artifacts/*.ark")
