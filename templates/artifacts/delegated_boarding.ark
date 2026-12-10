@@ -17,7 +17,7 @@ contract DelegatedBoarding(
     require(tx.outputs[funds].value + maxFee >= tx.input.current.value);
   }
 
-  function forfeit(signature ownerSig, signature operatorSig) tapscript {
+  function collabSpend(signature ownerSig, signature operatorSig) tapscript {
     require(checkMultisig([owner, operator], [ownerSig, operatorSig]));
   }
 
