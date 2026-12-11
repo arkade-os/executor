@@ -37,7 +37,6 @@ func TestDefaultCollabExit(t *testing.T) {
 	}{
 		{name: "segwit v0", payee: wpkh, version: 0},
 		{name: "taproot", payee: tr, version: 1},
-		{name: "segwit v1", payee: tr, version}
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			script, err := txscript.PayToAddrScript(tc.payee)
