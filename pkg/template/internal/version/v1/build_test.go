@@ -130,6 +130,38 @@ func TestBuildUnmatchedPackets(t *testing.T) {
 	require.NotEmpty(t, ext.GetAssetPacket(), "the asset packet is rebuilt from the coin's assets")
 }
 
+func TestBuildLeavesUserSignaturesToTheSigners(t *testing.T) {
+	inst, _, srcs := instanceOf(t, userSigned(t), coin(t, 100_000))
+	act, err := inst.Build(srcs, model.Fee{Dust: 330})
+	require.NoError(t, err)
+	in := act.Tx.Inputs[0]
+	require.Len(t, in.TaprootLeafScript, 1)
+	closure, err := script.DecodeClosure(in.TaprootLeafScript[0].Script)
+	require.NoError(t, err)
+	ms, ok := closure.(*script.MultisigClosure)
+	require.True(t, ok)
+	require.Len(t, ms.PubKeys, 2)
+	require.Equal(
+		t, schnorr.SerializePubKey(testKey(t, 2)), schnorr.SerializePubKey(ms.PubKeys[1]),
+		"the owner signs the spent leaf",
+	)
+	require.Empty(t, in.FinalScriptWitness)
+}
+
+// userSigned is mixedPaymentDoc spending its spend leaf, whose owner signature nobody injects.
+func userSigned(t *testing.T) []byte {
+	t.Helper()
+	return edited(t, mixedPaymentDoc(t, false), func(m map[string]any) {
+		delete(m, "packets")
+		m["outputs"].([]any)[1].(map[string]any)["index"] = 1
+		in := m["inputs"].([]any)[0].(map[string]any)
+		sp := in["spend"].(map[string]any)
+		sp["function"], sp["leaf"] = "spend", "spend"
+		def := in["contract"].(map[string]any)["definition"].(map[string]any)
+		delete(leafOf(def, 0)["witness"].([]any)[1].(map[string]any), "injected")
+	})
+}
+
 func TestBuildMixedPayment(t *testing.T) {
 	inst, _, src := mixedPayment(t, 100_000, nil)
 	act, err := inst.Build(src, model.Fee{Dust: 330})
