@@ -9,7 +9,8 @@ until its cutoff, the key of the retired standalone
 `<EMULATOR_KEY:fn>`: `delegation.Signers` finds the keys a stored script was built on, and nothing
 new is built on the emulator's. The default templates are registered at startup: `renew`, `board`
 (non-interactive boarding), `htlc` and `htlc_onchain` (the receiver's claim of an HTLC, virtual or
-onchain) from [`templates/`](templates). Those of the retired emulator in
+onchain) and `collab_exit` (a non-interactive collaborative exit) from [`templates/`](templates).
+Those of the retired emulator in
 [`templates/emulator/`](templates/emulator) are no longer registered: the instances that hold them
 keep serving them. An onchain template is registered by its document like any other: the daemon
 watches its input addresses, and arkd cosigns and broadcasts the spend. Port 7080 is the public API,

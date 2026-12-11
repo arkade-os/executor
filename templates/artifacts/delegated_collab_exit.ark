@@ -1,0 +1,26 @@
+pragma arkade ^0.2.0;
+
+contract DelegatedCollabExit(
+  pubkey owner,
+  int exitDelay,
+  ScriptPubKey destination,
+  int maxFee
+) {
+  @allow(unsigned-spend-path, "the owner delegates the exit, the onchain output pays the destination")
+  function collabExit() {
+    require(tx.proof.field("type") == "register");
+    require(tx.proof.field("onchain_output_indexes") == "[1]");
+    require(this.activeInputIndex == 1);
+    require(tx.outputs[1].script == destination);
+    require(tx.outputs[1].value + maxFee >= tx.input.current.value);
+  }
+
+  function collabSpend(signature ownerSig, signature operatorSig) tapscript {
+    require(checkMultisig([owner, operator], [ownerSig, operatorSig]));
+  }
+
+  function exit(signature ownerSig) tapscript {
+    require(older(exitDelay));
+    require(checkSig(ownerSig, owner));
+  }
+}

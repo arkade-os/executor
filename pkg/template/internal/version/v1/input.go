@@ -293,6 +293,10 @@ func (i *Instance) contractOf(
 	return ct, contractErr(err)
 }
 
+// ExpiryLead is how long before its expiry the coin in slot becomes due, zero when its schedule
+// does not wait for expiry.
+func (i *Instance) ExpiryLead(slot int) time.Duration { return i.lead(i.firstCoin(slot)) }
+
 // lead is how long before expiry the input becomes due, zero without an expiry schedule.
 func (i *Instance) lead(slot int) time.Duration {
 	in := i.tmpl.inputs[slot]

@@ -56,7 +56,7 @@ func (s *Service) spendOffchain(coins []delegation.Coin) {
 		s.send(skipped{coins: outpoints})
 		return
 	case inst.Type == template.Proof:
-		s.send(intentReady{coins: coins})
+		s.send(intentReady{coins: coins, urgent: urgent(inst.Template, coins)})
 		return
 	}
 	a, err := inst.Delegation.Attempt(coins)
@@ -254,4 +254,9 @@ func priced(ctx context.Context, ark ports.Signer, build func(ports.ArkInfo) err
 		return err
 	}
 	return build(fresh)
+}
+
+func urgent(inst *template.Instance, coins []delegation.Coin) bool {
+	expiring := func(c delegation.Coin) bool { return inst.ExpiryLead(c.Input) > 0 }
+	return !slices.ContainsFunc(coins, expiring)
 }

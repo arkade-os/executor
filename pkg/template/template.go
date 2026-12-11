@@ -103,6 +103,8 @@ func (i *Instance) OfflineSpend(directOnchain bool) error {
 	return wrap("spend", i.v1.OfflineSpend(directOnchain))
 }
 
+func (i *Instance) ExpiryLead(slot int) time.Duration { return i.v1.ExpiryLead(slot) }
+
 func (i *Instance) DueAt(slot int, s *Source, now time.Time) time.Time {
 	return i.v1.DueAt(slot, s, now)
 }
