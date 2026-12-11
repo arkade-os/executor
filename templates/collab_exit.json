@@ -13,7 +13,7 @@
     {
       "name": "funds",
       "contract": {
-        "definition": {"artifact": "d15e889c3f8d7f502d72a1b6f387fd8eb212d0359f4228abf0b520366f0f1d99"},
+        "definition": {"artifact": "9e1bb105692f6c8e531d3689bfdc0f4dfa42e961a98a8da934c43f2b1957631d"},
         "arguments": {
           "owner": "<owner>",
           "exitDelay": "<exit_delay>",

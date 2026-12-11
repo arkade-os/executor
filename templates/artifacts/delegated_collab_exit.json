@@ -74,10 +74,10 @@
       ]
     },
     {
-      "name": "forfeit",
+      "name": "collabSpend",
       "leaves": [
         {
-          "name": "forfeit",
+          "name": "collabSpend",
           "witness": [
             {
               "name": "ownerSig",
@@ -127,7 +127,7 @@
   "source": {
     "entry": "delegated_collab_exit.ark",
     "files": {
-      "delegated_collab_exit.ark": "pragma arkade ^0.2.0;\n\ncontract DelegatedCollabExit(\n  pubkey owner,\n  int exitDelay,\n  ScriptPubKey destination,\n  int maxFee\n) {\n  @allow(unsigned-spend-path, \"the owner delegates the exit, the onchain output pays the destination\")\n  function collabExit() {\n    require(tx.proof.field(\"type\") == \"register\");\n    require(tx.proof.field(\"onchain_output_indexes\") == \"[1]\");\n    require(this.activeInputIndex == 1);\n    require(tx.outputs[1].script == destination);\n    require(tx.outputs[1].value + maxFee >= tx.input.current.value);\n  }\n\n  function forfeit(signature ownerSig, signature operatorSig) tapscript {\n    require(checkMultisig([owner, operator], [ownerSig, operatorSig]));\n  }\n\n  function exit(signature ownerSig) tapscript {\n    require(older(exitDelay));\n    require(checkSig(ownerSig, owner));\n  }\n}\n"
+      "delegated_collab_exit.ark": "pragma arkade ^0.2.0;\n\ncontract DelegatedCollabExit(\n  pubkey owner,\n  int exitDelay,\n  ScriptPubKey destination,\n  int maxFee\n) {\n  @allow(unsigned-spend-path, \"the owner delegates the exit, the onchain output pays the destination\")\n  function collabExit() {\n    require(tx.proof.field(\"type\") == \"register\");\n    require(tx.proof.field(\"onchain_output_indexes\") == \"[1]\");\n    require(this.activeInputIndex == 1);\n    require(tx.outputs[1].script == destination);\n    require(tx.outputs[1].value + maxFee >= tx.input.current.value);\n  }\n\n  function collabSpend(signature ownerSig, signature operatorSig) tapscript {\n    require(checkMultisig([owner, operator], [ownerSig, operatorSig]));\n  }\n\n  function exit(signature ownerSig) tapscript {\n    require(older(exitDelay));\n    require(checkSig(ownerSig, owner));\n  }\n}\n"
     }
   },
   "compiler": {
@@ -137,6 +137,6 @@
       "optimize": true
     }
   },
-  "updatedAt": "2026-12-10T16:58:03.420795+00:00",
-  "fingerprint": "sha256:a2263e2c485cc38b924e0727206aa6f44eb22314069902841acab24dbe283673"
+  "updatedAt": "2026-12-11T11:54:46.338091+00:00",
+  "fingerprint": "sha256:8fb51ce3cf696597891ab51abda8ac9364ebdec8f3664d866de9b04f7bc5347d"
 }
