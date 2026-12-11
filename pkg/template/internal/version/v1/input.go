@@ -240,7 +240,8 @@ func (c *compiler) spend(in *input, s *schema.Spend) error {
 	in.witness = map[string]byteTemplate{}
 	for _, w := range l.Witness {
 		if w.Type == "signature" {
-			if !w.Injected {
+			// a delegation runs unattended; otherwise the parties sign the built transaction
+			if !w.Injected && c.doc.Delegation != nil {
 				return bad("leaf %q needs signature %q, which nobody injects", l.Name, w.Name)
 			}
 			continue

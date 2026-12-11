@@ -469,6 +469,13 @@
     ],
     "packets": {
       "output_index": 1
+    },
+    "delegation": {
+      "schedule": {
+        "htlc": {
+          "before_expiry_seconds": 3600
+        }
+      }
     }
   },
   "artifact_version": "artifact/v1"

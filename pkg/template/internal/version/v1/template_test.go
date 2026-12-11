@@ -425,14 +425,13 @@ func TestParseRefusesUnbuildable(t *testing.T) {
 	)
 	require.ErrorIs(t, err, failure.ErrInvalidTemplate, "a covenant without packets")
 
-	_, err = Parse(edited(t, mixedPaymentDoc(t, false), func(m map[string]any) {
-		in := m["inputs"].([]any)[0].(map[string]any)
-		sp := in["spend"].(map[string]any)
-		sp["function"], sp["leaf"] = "spend", "spend"
-		def := in["contract"].(map[string]any)["definition"].(map[string]any)
-		delete(leafOf(def, 0)["witness"].([]any)[1].(map[string]any), "injected")
+	_, err = Parse(edited(t, userSigned(t), func(m map[string]any) {
+		m["delegation"] = map[string]any{
+			"schedule": map[string]any{"funds": map[string]any{"before_expiry_seconds": 10}},
+		}
 	}), nil)
-	require.ErrorIs(t, err, failure.ErrInvalidTemplate, "a signature nobody injects")
+	require.ErrorIs(t, err, failure.ErrInvalidTemplate)
+	require.ErrorContains(t, err, "nobody injects", "a delegated signature nobody injects")
 
 	adverts := func(n int) []byte {
 		return edited(t, mixedPaymentDoc(t, false), func(m map[string]any) {

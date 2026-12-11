@@ -372,6 +372,13 @@
     "fees": {
       "from": "deposit",
       "max": "<max_fee>"
+    },
+    "delegation": {
+      "schedule": {
+        "deposit": {
+          "min_confirmations": 1
+        }
+      }
     }
   },
   "artifact_version": "artifact/v1"

@@ -313,6 +313,13 @@
     ],
     "packets": {
       "output_index": 2
+    },
+    "delegation": {
+      "schedule": {
+        "funds": {
+          "before_expiry_seconds": 3600
+        }
+      }
     }
   },
   "artifact_version": "artifact/v1"

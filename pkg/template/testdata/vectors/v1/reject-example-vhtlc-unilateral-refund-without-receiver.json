@@ -471,6 +471,13 @@
     "fees": {
       "from": "htlc",
       "max": "<max_fee>"
+    },
+    "delegation": {
+      "schedule": {
+        "htlc": {
+          "min_confirmations": 1
+        }
+      }
     }
   },
   "artifact_version": "artifact/v1"

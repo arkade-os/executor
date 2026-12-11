@@ -161,6 +161,13 @@
     "fees": {
       "from": "funds",
       "max": 1000
+    },
+    "delegation": {
+      "schedule": {
+        "funds": {
+          "before_expiry_seconds": 3600
+        }
+      }
     }
   },
   "artifact_version": "artifact/v1"

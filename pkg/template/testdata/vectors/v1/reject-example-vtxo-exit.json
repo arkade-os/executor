@@ -230,6 +230,13 @@
     "fees": {
       "from": "funds",
       "max": "<max_fee>"
+    },
+    "delegation": {
+      "schedule": {
+        "funds": {
+          "min_confirmations": 1
+        }
+      }
     }
   },
   "artifact_version": "artifact/v1"
