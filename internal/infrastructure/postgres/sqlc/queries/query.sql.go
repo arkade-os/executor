@@ -566,24 +566,19 @@ func (q *Queries) ListActiveBackoffs(ctx context.Context, now time.Time) ([]List
 }
 
 const listArtifacts = `-- name: ListArtifacts :many
-SELECT id, created_at FROM artifacts ORDER BY created_at DESC, id DESC
+SELECT id, document, created_at FROM artifacts ORDER BY created_at DESC, id DESC
 `
 
-type ListArtifactsRow struct {
-	ID        string
-	CreatedAt time.Time
-}
-
-func (q *Queries) ListArtifacts(ctx context.Context) ([]ListArtifactsRow, error) {
+func (q *Queries) ListArtifacts(ctx context.Context) ([]Artifact, error) {
 	rows, err := q.db.QueryContext(ctx, listArtifacts)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListArtifactsRow
+	var items []Artifact
 	for rows.Next() {
-		var i ListArtifactsRow
-		if err := rows.Scan(&i.ID, &i.CreatedAt); err != nil {
+		var i Artifact
+		if err := rows.Scan(&i.ID, &i.Document, &i.CreatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1226,32 +1221,23 @@ func (q *Queries) ListStreams(ctx context.Context, status string) ([]Stream, err
 }
 
 const listTemplates = `-- name: ListTemplates :many
-SELECT id, artifact_ids, params, type, status, failures, created_at FROM templates
+SELECT id, document, artifact_ids, params, type, status, failures, created_at FROM templates
 WHERE $1::text = '' OR status = $1::text
 ORDER BY created_at DESC, id DESC
 `
 
-type ListTemplatesRow struct {
-	ID          string
-	ArtifactIds []string
-	Params      json.RawMessage
-	Type        string
-	Status      string
-	Failures    int32
-	CreatedAt   time.Time
-}
-
-func (q *Queries) ListTemplates(ctx context.Context, status string) ([]ListTemplatesRow, error) {
+func (q *Queries) ListTemplates(ctx context.Context, status string) ([]Template, error) {
 	rows, err := q.db.QueryContext(ctx, listTemplates, status)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListTemplatesRow
+	var items []Template
 	for rows.Next() {
-		var i ListTemplatesRow
+		var i Template
 		if err := rows.Scan(
 			&i.ID,
+			&i.Document,
 			pq.Array(&i.ArtifactIds),
 			&i.Params,
 			&i.Type,

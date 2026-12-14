@@ -39,7 +39,7 @@ func TestRegisterTemplateThenGetAndList(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, list.GetTemplates(), 1)
 	require.Equal(t, tpl.GetId(), list.GetTemplates()[0].GetId())
-	require.Empty(t, list.GetTemplates()[0].GetDocument())
+	require.Equal(t, doc, list.GetTemplates()[0].GetDocument())
 
 	list, err = h.ListTemplates(t.Context(), &executorv1.ListTemplatesRequest{Status: "disabled"})
 	require.NoError(t, err)

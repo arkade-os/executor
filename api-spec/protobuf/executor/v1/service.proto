@@ -48,7 +48,7 @@ service ExecutorService {
       get: "/v1/template/{id}"
     };
   }
-  // ListTemplates lists templates without their documents, newest first.
+  // ListTemplates lists templates with their documents, newest first.
   rpc ListTemplates(ListTemplatesRequest) returns (ListTemplatesResponse) {
     option (meshapi.gateway.http) = {
       get: "/v1/templates"

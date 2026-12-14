@@ -51,7 +51,7 @@
         "tags": [
           "AdminService"
         ],
-        "description": "ListArtifacts lists artifacts without their documents, newest first.",
+        "description": "ListArtifacts lists artifacts with their documents, newest first.",
         "operationId": "AdminService_ListArtifacts",
         "responses": {
           "200": {

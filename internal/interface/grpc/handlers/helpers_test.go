@@ -50,7 +50,6 @@ func (r *artifacts) List(_ context.Context) ([]registry.Artifact, error) {
 	defer r.mu.Unlock()
 	out := make([]registry.Artifact, 0, len(r.rows))
 	for _, a := range r.rows {
-		a.Document = nil
 		out = append(out, a)
 	}
 	slices.SortFunc(
@@ -119,7 +118,6 @@ func (r *templates) List(_ context.Context, status string) ([]registry.Template,
 	var out []registry.Template
 	for _, t := range r.rows {
 		if status == "" || t.Status == status {
-			t.Document = nil
 			out = append(out, t)
 		}
 	}

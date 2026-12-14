@@ -20,7 +20,7 @@ service AdminService {
       delete: "/v1/admin/template/{id}"
     };
   }
-  // ListArtifacts lists artifacts without their documents, newest first.
+  // ListArtifacts lists artifacts with their documents, newest first.
   rpc ListArtifacts(ListArtifactsRequest) returns (ListArtifactsResponse) {
     option (meshapi.gateway.http) = {
       get: "/v1/admin/artifacts"

@@ -57,7 +57,7 @@ func TestTemplateList(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, active, 2)
 	for _, tpl := range active {
-		require.Nil(t, tpl.Document)
+		require.Equal(t, testTemplate(tpl.ID).Document, tpl.Document)
 		require.Equal(t, registry.TemplateStatusActive, tpl.Status)
 		require.Equal(t, testTemplate(tpl.ID).Params, tpl.Params)
 	}
