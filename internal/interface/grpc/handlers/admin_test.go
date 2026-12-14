@@ -35,7 +35,7 @@ func TestUpdateTemplate(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, all.GetTemplates(), 1)
 	require.Equal(t, "disabled", all.GetTemplates()[0].GetStatus())
-	require.Empty(t, all.GetTemplates()[0].GetDocument())
+	require.NotEmpty(t, all.GetTemplates()[0].GetDocument())
 
 	_, err = admin.UpdateTemplate(
 		t.Context(), &executorv1.UpdateTemplateRequest{Id: id, Status: "active"},
@@ -70,7 +70,7 @@ func TestDeleteArtifactRefusedWhileReferenced(t *testing.T) {
 	list, err := admin.ListArtifacts(t.Context(), &executorv1.ListArtifactsRequest{})
 	require.NoError(t, err)
 	require.Len(t, list.GetArtifacts(), 1)
-	require.Empty(t, list.GetArtifacts()[0].GetDocument())
+	require.NotEmpty(t, list.GetArtifacts()[0].GetDocument())
 	artifactID := list.GetArtifacts()[0].GetId()
 
 	_, err = admin.DeleteArtifact(t.Context(), &executorv1.DeleteArtifactRequest{Id: artifactID})

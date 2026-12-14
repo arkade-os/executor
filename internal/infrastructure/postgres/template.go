@@ -53,10 +53,7 @@ func (r *TemplateRepository) List(ctx context.Context, status string) ([]registr
 	}
 	out := make([]registry.Template, 0, len(rows))
 	for _, row := range rows {
-		t, err := toTemplate(queries.Template{
-			ID: row.ID, ArtifactIds: row.ArtifactIds, Params: row.Params, Type: row.Type,
-			Status: row.Status, Failures: row.Failures, CreatedAt: row.CreatedAt,
-		})
+		t, err := toTemplate(row)
 		if err != nil {
 			return nil, err
 		}

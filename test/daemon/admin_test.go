@@ -34,7 +34,7 @@ func TestDisableThenEnableTemplate(t *testing.T) {
 	require.Len(t, all, 1)
 	require.Equal(t, id, all[0].ID)
 	require.Equal(t, "disabled", all[0].Status)
-	require.Empty(t, all[0].Document)
+	require.NotEmpty(t, all[0].Document)
 
 	_, err := d.DB.ExecContext(t.Context(), "UPDATE templates SET failures = 3 WHERE id = $1", id)
 	require.NoError(t, err)
@@ -69,7 +69,7 @@ func TestDeleteArtifactRefusedWhileReferenced(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body, &list))
 	require.Len(t, list.Artifacts, 1)
 	require.Equal(t, artifactID, list.Artifacts[0].ID)
-	require.Empty(t, list.Artifacts[0].Document)
+	require.NotEmpty(t, list.Artifacts[0].Document)
 
 	code, body = del(t, d.AdminURL+"/v1/admin/template/"+templateID)
 	require.Equal(t, http.StatusOK, code, string(body))

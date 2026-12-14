@@ -304,7 +304,8 @@ const loaders = {
     const [templates, artifacts] = await Promise.all([api('templates'), api('admin/artifacts')]);
     state.templates = templates.templates || [];
     state.artifacts = artifacts.artifacts || [];
-    await Promise.all([fetchMissingDocuments('template', state.templates), fetchMissingDocuments('artifact', state.artifacts)]);
+    parseDocuments('template', state.templates);
+    parseDocuments('artifact', state.artifacts);
   },
   streams: async () => { state.streams = (await api('admin/streams')).streams || []; },
   health: async () => { state.health = (await api('admin/health')).entries || []; },
@@ -316,12 +317,10 @@ function fail(error, stale = false) {
   $('#error').hidden = false;
 }
 
-const documents = { template: new Map(), artifact: new Map() }, parsed = { template: new Map(), artifact: new Map() };
-async function fetchMissingDocuments(kind, list) {
-  await Promise.all(list.filter((x) => !documents[kind].has(x.id)).map(async (x) => {
-    const text = (await api(`${kind}/${encodeURIComponent(x.id)}`))[kind].document || '';
-    try { parsed[kind].set(x.id, JSON.parse(text || '{}')); } catch { parsed[kind].set(x.id, {}); }
-    documents[kind].set(x.id, text);
+const parsed = { template: new Map(), artifact: new Map() };
+function parseDocuments(kind, list) {
+  parsed[kind] = new Map(list.map((x) => {
+    try { return [x.id, JSON.parse(x.document || '{}')]; } catch { return [x.id, {}]; }
   }));
 }
 const doc = (t) => (t && parsed.template.get(t.id)) || {};
@@ -1056,7 +1055,7 @@ async function templateDetail(id) {
       ${nextCursor ? `<p><a href="#delegations" data-tfilter="${esc(id)}">All of them in Delegations</a></p>` : ''}
       <h4>Artifacts</h4>${(t.artifactIds || []).length ? `<div class="chips">${t.artifactIds.map((a) => go(`registry/artifact/${a}`, `${esc(contract(a).contractName || 'artifact')} <span class="mono muted">${esc(short(a, 6))}</span>`)).join(' ')}</div>` : '<p class="empty">Names no artifact: its contracts are inline.</p>'}
     </section>
-    ${documentPanel('Document', documents.template.get(t.id))}`;
+    ${documentPanel('Document', t.document)}`;
 }
 
 const asmWords = (asm) => (asm || []).map((token) => token.replace(/^OP_/, '')).join(' ');
@@ -1112,7 +1111,7 @@ function artifactDetail(id) {
         { title: 'The executor can spend it', cell: ([, l]) => leafSpender(l) },
       ], (d.functions || []).flatMap((f) => (f.leaves || []).map((l) => [f, l])))}</section>
     ${sources.map(([name, text]) => documentPanel(name, text)).join('')}
-    ${documentPanel('Document', documents.artifact.get(id))}`;
+    ${documentPanel('Document', a.document)}`;
 }
 
 function documentPanel(title, text) {

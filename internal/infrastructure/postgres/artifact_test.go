@@ -27,7 +27,7 @@ func TestArtifactAddThenGet(t *testing.T) {
 	require.Equal(t, int64(1), n)
 }
 
-func TestArtifactListOmitsDocumentsNewestFirst(t *testing.T) {
+func TestArtifactList(t *testing.T) {
 	repo := testDB(t).Artifacts()
 	for _, id := range []string{"a", "b"} {
 		require.NoError(t, repo.Add(t.Context(), &registry.Artifact{ID: id, Document: []byte(id)}))
@@ -36,7 +36,7 @@ func TestArtifactListOmitsDocumentsNewestFirst(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, list, 2)
 	for _, a := range list {
-		require.Nil(t, a.Document)
+		require.Equal(t, []byte(a.ID), a.Document)
 		require.False(t, a.CreatedAt.IsZero())
 	}
 	require.False(t, list[0].CreatedAt.Before(list[1].CreatedAt))

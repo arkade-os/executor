@@ -46,7 +46,9 @@ func (r *ArtifactRepository) List(ctx context.Context) ([]registry.Artifact, err
 	}
 	out := make([]registry.Artifact, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, registry.Artifact{ID: row.ID, CreatedAt: row.CreatedAt})
+		out = append(
+			out, registry.Artifact{ID: row.ID, Document: row.Document, CreatedAt: row.CreatedAt},
+		)
 	}
 	return out, nil
 }
