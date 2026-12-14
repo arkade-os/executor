@@ -32,7 +32,7 @@ const defaultInfoMaxAge = 24 * time.Hour
 type Client interface {
 	clientlib.Client
 	GetCachedInfo(ctx context.Context) (*clientlib.Info, error)
-	CosignOnchainTx(ctx context.Context, tx string) (txid string, err error)
+	SubmitOnchainTx(ctx context.Context, tx string) (txid string, err error)
 }
 
 type grpcClient struct {
@@ -402,11 +402,11 @@ func (c *grpcClient) FinalizeTx(
 	return err
 }
 
-func (c *grpcClient) CosignOnchainTx(ctx context.Context, tx string) (string, error) {
-	req := &arkv1.CosignOnchainTxRequest{Tx: tx}
+func (c *grpcClient) SubmitOnchainTx(ctx context.Context, tx string) (string, error) {
+	req := &arkv1.SubmitOnchainTxRequest{Tx: tx}
 
-	resp, err := refreshOnDigestMismatch(c, ctx, func() (*arkv1.CosignOnchainTxResponse, error) {
-		return c.svc.CosignOnchainTx(ctx, req)
+	resp, err := refreshOnDigestMismatch(c, ctx, func() (*arkv1.SubmitOnchainTxResponse, error) {
+		return c.svc.SubmitOnchainTx(ctx, req)
 	})
 	if err != nil {
 		return "", err

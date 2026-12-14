@@ -112,3 +112,5 @@ require (
 	google.golang.org/protobuf v1.36.11 // indirect
 	modernc.org/libc v1.61.0 // indirect
 )
+
+replace github.com/arkade-os/arkd/api-spec => /Users/louis/Code/arkd/.worktrees/arklabs-master/api-spec

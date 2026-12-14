@@ -121,8 +121,8 @@ func (c *Client) FinalizeTx(ctx context.Context, arkTxid string, checkpoints []s
 	return c.ark.FinalizeTx(ctx, arkTxid, checkpoints)
 }
 
-func (c *Client) CosignOnchainTx(ctx context.Context, tx string) (string, error) {
-	return c.ark.CosignOnchainTx(ctx, tx)
+func (c *Client) SubmitOnchainTx(ctx context.Context, tx string) (string, error) {
+	return c.ark.SubmitOnchainTx(ctx, tx)
 }
 
 func (w *Indexer) Vtxos(

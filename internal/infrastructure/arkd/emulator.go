@@ -47,7 +47,7 @@ func (e *Emulator) SubmitOnchainTx(ctx context.Context, tx string) error {
 	if err != nil {
 		return err
 	}
-	_, err = e.ark.CosignOnchainTx(ctx, tx)
+	_, err = e.ark.SubmitOnchainTx(ctx, tx)
 	return err
 }
 

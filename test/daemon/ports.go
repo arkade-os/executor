@@ -254,7 +254,7 @@ func (a *ark) FinalizeTx(ctx context.Context, txid string, _ []string) error {
 	return nil
 }
 
-func (a *ark) CosignOnchainTx(ctx context.Context, raw string) (string, error) {
+func (a *ark) SubmitOnchainTx(ctx context.Context, raw string) (string, error) {
 	a.mu.Lock()
 	refuse := a.refuse
 	_, signed, err := a.signAsServer(raw, a.tweakedKeys(raw)...)
