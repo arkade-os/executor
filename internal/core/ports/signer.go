@@ -53,8 +53,8 @@ type Signer interface {
 		ctx context.Context, signedArkTx string, checkpoints []string,
 	) (arkTxid, finalArkTx string, signedCheckpoints []string, err error)
 	FinalizeTx(ctx context.Context, arkTxid string, signedCheckpoints []string) error
-	// CosignOnchainTx cosigns a bitcoin transaction, given a base64 psbt, and broadcasts it.
-	CosignOnchainTx(ctx context.Context, tx string) (txid string, err error)
+	// SubmitOnchainTx cosigns a bitcoin transaction, given a base64 psbt, and broadcasts it.
+	SubmitOnchainTx(ctx context.Context, tx string) (txid string, err error)
 }
 
 // BatchEvent is an event of a batch.

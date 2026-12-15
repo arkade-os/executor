@@ -116,7 +116,7 @@ type cosigner struct {
 	finalized         bool
 }
 
-func (c *cosigner) CosignOnchainTx(_ context.Context, tx string) (string, error) {
+func (c *cosigner) SubmitOnchainTx(_ context.Context, tx string) (string, error) {
 	c.tx = tx
 	return "", nil
 }
