@@ -45,7 +45,7 @@ type ExecutorServiceClient interface {
 	// RegisterTemplate stores a template under its content id once its artifacts are registered. Idempotent.
 	RegisterTemplate(ctx context.Context, in *RegisterTemplateRequest, opts ...grpc.CallOption) (*RegisterTemplateResponse, error)
 	GetTemplate(ctx context.Context, in *GetTemplateRequest, opts ...grpc.CallOption) (*GetTemplateResponse, error)
-	// ListTemplates lists templates without their documents, newest first.
+	// ListTemplates lists templates with their documents, newest first.
 	ListTemplates(ctx context.Context, in *ListTemplatesRequest, opts ...grpc.CallOption) (*ListTemplatesResponse, error)
 }
 
@@ -153,7 +153,7 @@ type ExecutorServiceServer interface {
 	// RegisterTemplate stores a template under its content id once its artifacts are registered. Idempotent.
 	RegisterTemplate(context.Context, *RegisterTemplateRequest) (*RegisterTemplateResponse, error)
 	GetTemplate(context.Context, *GetTemplateRequest) (*GetTemplateResponse, error)
-	// ListTemplates lists templates without their documents, newest first.
+	// ListTemplates lists templates with their documents, newest first.
 	ListTemplates(context.Context, *ListTemplatesRequest) (*ListTemplatesResponse, error)
 }
 

@@ -20,7 +20,7 @@ SELECT COUNT(*) FROM templates;
 SELECT * FROM templates WHERE id = @id;
 
 -- name: ListTemplates :many
-SELECT id, artifact_ids, params, type, status, failures, created_at FROM templates
+SELECT * FROM templates
 WHERE @status::text = '' OR status = @status::text
 ORDER BY created_at DESC, id DESC;
 
@@ -35,7 +35,7 @@ WITH referenced AS (
 SELECT referenced.in_use::boolean FROM templates, referenced WHERE templates.id = @id::text;
 
 -- name: ListArtifacts :many
-SELECT id, created_at FROM artifacts ORDER BY created_at DESC, id DESC;
+SELECT * FROM artifacts ORDER BY created_at DESC, id DESC;
 
 -- name: DeleteArtifact :one
 -- no row: not found; in_use: a template references the artifact, which then stays

@@ -44,7 +44,7 @@ func TestRegisterTemplateOverREST(t *testing.T) {
 	require.Len(t, list.Templates, 1)
 	require.Equal(t, first.ID, list.Templates[0].ID)
 	require.Equal(t, "active", list.Templates[0].Status)
-	require.Empty(t, list.Templates[0].Document)
+	require.Equal(t, doc, list.Templates[0].Document)
 
 	code, body = get(t, d.RestURL+"/v1/template/"+first.ID)
 	require.Equal(t, http.StatusOK, code, string(body))

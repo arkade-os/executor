@@ -281,7 +281,7 @@
         "tags": [
           "ExecutorService"
         ],
-        "description": "ListTemplates lists templates without their documents, newest first.",
+        "description": "ListTemplates lists templates with their documents, newest first.",
         "operationId": "ExecutorService_ListTemplates",
         "parameters": [
           {
