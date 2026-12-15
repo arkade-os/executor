@@ -42,7 +42,7 @@ services:
 
   arkd-wallet:
     restart: unless-stopped
-    image: ${ARKD_WALLET_IMAGE:-ghcr.io/arkade-os/arkd-wallet:v0.9.27}
+    image: ${ARKD_WALLET_IMAGE:-ghcr.io/arkade-os/arkd-wallet:v0.9.29}
     container_name: arkd-wallet
     depends_on:
       - nbxplorer
@@ -69,7 +69,7 @@ services:
 
   arkd-signer:
     restart: unless-stopped
-    image: ${ARKD_SIGNER_IMAGE:-ghcr.io/arkade-os/arkd-signer:v0.9.27}
+    image: ${ARKD_SIGNER_IMAGE:-ghcr.io/arkade-os/arkd-signer:v0.9.29}
     container_name: arkd-signer
     expose:
       - "6061"
@@ -81,7 +81,7 @@ services:
       - ARKD_SIGNER_DEPRECATED_KEYS=${ARKD_SIGNER_DEPRECATED_KEYS:-5646b2e23bbb82491fb4ef262079ff17594d5e873fc6bcea5f1453edbe1029b1}
 
   arkd:
-    image: ${ARKD_IMAGE:-ghcr.io/arkade-os/arkd:v0.9.27}
+    image: ${ARKD_IMAGE:-ghcr.io/arkade-os/arkd:v0.9.29}
     container_name: arkd
     restart: unless-stopped
     depends_on:
