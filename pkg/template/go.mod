@@ -1,6 +1,6 @@
 module github.com/arkade-os/executor/pkg/template
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/arkade-os/arkd/pkg/ark-lib v0.8.1-0.20261124152330-e271ff2713c4
