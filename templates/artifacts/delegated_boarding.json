@@ -36,11 +36,11 @@
           "0x5b5d",
           "OP_EQUALVERIFY",
           "OP_PUSHCURRENTINPUTINDEX",
-          "1",
+          "OP_1",
           "OP_SUB",
           "OP_DUP",
           "OP_INSPECTOUTPUTSCRIPTPUBKEY",
-          "1",
+          "OP_1",
           "OP_NUMEQUALVERIFY",
           "<renewalProgram>",
           "OP_EQUALVERIFY",
@@ -120,20 +120,20 @@
       ]
     }
   ],
-  "codeHash": "sha256:d2222e66b79d8f3609c7ec4dd457e3b0f201ee112890c8d7c6ad5fe8ce3a3377",
+  "codeHash": "sha256:03ff7221b606ba5fb5f94a345248ae707ef0a2382c1cd01910e1edd791de9224",
   "source": {
     "entry": "delegated_boarding.ark",
     "files": {
-      "delegated_boarding.ark": "pragma arkade ^0.2.0;\n\ncontract DelegatedBoarding(\n  pubkey owner,\n  int boardingExitDelay,\n  bytes32 renewalProgram,\n  int maxFee\n) {\n  @allow(unsigned-spend-path, \"the owner delegates boarding, the output pays the renewal program\")\n  function board() {\n    require(tx.proof.field(\"type\") == \"register\");\n    require(tx.proof.field(\"onchain_output_indexes\") == \"[]\");\n    let funds = this.activeInputIndex - 1;\n    let script = tx.outputs[funds].script;\n    require(script.version == 1);\n    require(script.program == renewalProgram);\n    require(tx.outputs[funds].value + maxFee >= tx.input.current.value);\n  }\n\n  function collabSpend(signature ownerSig, signature operatorSig) tapscript {\n    require(checkMultisig([owner, operator], [ownerSig, operatorSig]));\n  }\n\n  function exit(signature ownerSig) tapscript {\n    require(older(boardingExitDelay));\n    require(checkSig(ownerSig, owner));\n  }\n}\n"
+      "delegated_boarding.ark": "pragma arkade ^0.3.0;\n\ncontract DelegatedBoarding(\n  pubkey owner,\n  int boardingExitDelay,\n  bytes32 renewalProgram,\n  int maxFee\n) {\n  function board() {\n    require(tx.proof.field(\"type\") == \"register\");\n    require(tx.proof.field(\"onchain_output_indexes\") == \"[]\");\n    let funds = this.activeInputIndex - 1;\n    let script = tx.outputs[funds].script;\n    require(script.version == 1);\n    require(script.program == renewalProgram);\n    require(tx.outputs[funds].value + maxFee >= tx.input.current.value);\n  }\n\n  function collabSpend(signature ownerSig, signature operatorSig) tapscript {\n    require(checkMultisig([owner, operator], [ownerSig, operatorSig]));\n  }\n\n  function exit(signature ownerSig) tapscript {\n    require(older(boardingExitDelay));\n    require(checkSig(ownerSig, owner));\n  }\n}\n"
     }
   },
   "compiler": {
     "name": "arkadec",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "options": {
       "optimize": true
     }
   },
-  "updatedAt": "2026-12-09T19:00:00.510+00:00",
-  "fingerprint": "sha256:6e60b036205e4e26b3cdad1152eed01a84aadc03826d19c613cf0d450201e3ee"
+  "updatedAt": "2026-12-21T11:10:20.517478+00:00",
+  "fingerprint": "sha256:a914b59f446cd276a537f09588c847354f78eb78860a667580bbc3ad359ff995"
 }

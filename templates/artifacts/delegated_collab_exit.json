@@ -25,6 +25,9 @@
       "arkade": {
         "inputs": [],
         "asm": [
+          "OP_PUSHCURRENTINPUTINDEX",
+          "OP_1",
+          "OP_NUMEQUALVERIFY",
           "0x74797065",
           "OP_INSPECTINTENTMESSAGE",
           "OP_VERIFY",
@@ -35,18 +38,13 @@
           "OP_VERIFY",
           "0x5b315d",
           "OP_EQUALVERIFY",
-          "OP_PUSHCURRENTINPUTINDEX",
-          "1",
-          "OP_NUMEQUALVERIFY",
-          "1",
+          "OP_1",
           "OP_INSPECTOUTPUTSCRIPTPUBKEY",
-          "OP_SWAP",
           "<destination.version>",
-          "<destination.program>",
-          "OP_ROT",
-          "OP_EQUALVERIFY",
           "OP_NUMEQUALVERIFY",
-          "1",
+          "<destination.program>",
+          "OP_EQUALVERIFY",
+          "OP_1",
           "OP_INSPECTOUTPUTVALUE",
           "<maxFee>",
           "OP_ADD",
@@ -123,20 +121,20 @@
       ]
     }
   ],
-  "codeHash": "sha256:6fc1f6332bbc85606db3bc9aa65af0ae3c16e8c548be1a3eb5657f4ab87d4856",
+  "codeHash": "sha256:4df4fa0bb9eb06b454d1fa2a7da3064f19da9e15f97af5d59cea396a03171937",
   "source": {
     "entry": "delegated_collab_exit.ark",
     "files": {
-      "delegated_collab_exit.ark": "pragma arkade ^0.2.0;\n\ncontract DelegatedCollabExit(\n  pubkey owner,\n  int exitDelay,\n  ScriptPubKey destination,\n  int maxFee\n) {\n  @allow(unsigned-spend-path, \"the owner delegates the exit, the onchain output pays the destination\")\n  function collabExit() {\n    require(tx.proof.field(\"type\") == \"register\");\n    require(tx.proof.field(\"onchain_output_indexes\") == \"[1]\");\n    require(this.activeInputIndex == 1);\n    require(tx.outputs[1].script == destination);\n    require(tx.outputs[1].value + maxFee >= tx.input.current.value);\n  }\n\n  function collabSpend(signature ownerSig, signature operatorSig) tapscript {\n    require(checkMultisig([owner, operator], [ownerSig, operatorSig]));\n  }\n\n  function exit(signature ownerSig) tapscript {\n    require(older(exitDelay));\n    require(checkSig(ownerSig, owner));\n  }\n}\n"
+      "delegated_collab_exit.ark": "pragma arkade ^0.3.0;\n\ncontract DelegatedCollabExit(\n  pubkey owner,\n  int exitDelay,\n  ScriptPubKey destination,\n  int maxFee\n) {\n  function collabExit() {\n    require(tx.proof.field(\"type\") == \"register\");\n    require(tx.proof.field(\"onchain_output_indexes\") == \"[1]\");\n    require(this.activeInputIndex == 1);\n    require(tx.outputs[1].script == destination);\n    require(tx.outputs[1].value + maxFee >= tx.input.current.value);\n  }\n\n  function collabSpend(signature ownerSig, signature operatorSig) tapscript {\n    require(checkMultisig([owner, operator], [ownerSig, operatorSig]));\n  }\n\n  function exit(signature ownerSig) tapscript {\n    require(older(exitDelay));\n    require(checkSig(ownerSig, owner));\n  }\n}\n"
     }
   },
   "compiler": {
     "name": "arkadec",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "options": {
       "optimize": true
     }
   },
-  "updatedAt": "2026-12-11T11:54:46.338091+00:00",
-  "fingerprint": "sha256:8fb51ce3cf696597891ab51abda8ac9364ebdec8f3664d866de9b04f7bc5347d"
+  "updatedAt": "2026-12-21T11:10:20.525716+00:00",
+  "fingerprint": "sha256:59d00ce2ad6a89fabc0fd727b3735d7ab4115fdeba61dc0810dae10dc5e7bb0c"
 }

@@ -8,6 +8,6 @@
   "counter_seed.json": "49d405b1453e8ba191ed56c8fed70470bae482e071c83dfb3924aa3d6baf4d05",
   "claim.json": "1d96f5350f079c4da23eec920ebf680f509a2e6dd3f67ceb0a37034dd71b88b3",
   "minimal.json": "5bb02727d649d0d12ba6a36e5355a77b531865199f8943e2c228dcc36ea2c412",
-  "htlc.json": "6cfd3cfb725903edc3621a72783edff76ed5c14cf4a16ebef068d9f15c278258",
-  "htlc_onchain.json": "d968cfdd04fd19572669ba502e4b597953cbcbb5c0790cf1077a32fc13708101"
+  "htlc.json": "5b2ac4652602e27b4a022ff8e065d9a38ee7e6e74765f2806e8ca1a2575d0fa9",
+  "htlc_onchain.json": "efed1c15015c5c57803510a5100424247985e71a78fea78c9f6be70efa67cfc5"
 }

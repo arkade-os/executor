@@ -49,7 +49,10 @@ An artifact the [Arkade compiler](https://github.com/arkade-os/compiler) writes 
 is: `POST /v1/artifact` takes the JSON `arkadec` produces. The compiler names arkd's signer key
 only. The default contracts are compiled from the `.ark` sources in
 [`templates/artifacts/`](templates/artifacts): `make artifacts` compiles them again with
-`arkadec` 0.2.
+`arkadec` 0.3. The defaults of `arkadec` 0.2, in
+[`templates/compiler-0.2/`](templates/compiler-0.2), are registered too, under their own ids:
+`renew` and `board` at the same addresses, `htlc`, `htlc_onchain` and `collab_exit` at an address
+per compiler.
 
 - `<OPERATOR_EXIT_DELAY>`, the `operatorExitDelay` of a contract, is arkd's unilateral exit delay,
   read from arkd at startup: it is part of the address, like arkd's signer key.

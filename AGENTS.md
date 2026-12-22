@@ -9,8 +9,9 @@ until its cutoff, the key of the retired standalone
 `<EMULATOR_KEY:fn>`: `delegation.Signers` finds the keys a stored script was built on, and nothing
 new is built on the emulator's. The default templates are registered at startup: `renew`, `board`
 (non-interactive boarding), `htlc` and `htlc_onchain` (the receiver's claim of an HTLC, virtual or
-onchain) and `collab_exit` (a non-interactive collaborative exit) from [`templates/`](templates).
-Those of the retired emulator in
+onchain) and `collab_exit` (a non-interactive collaborative exit) from [`templates/`](templates),
+and those of `arkadec` 0.2 from [`templates/compiler-0.2/`](templates/compiler-0.2): wallets
+delegate under their ids. Those of the retired emulator in
 [`templates/emulator/`](templates/emulator) are no longer registered: the instances that hold them
 keep serving them. An onchain template is registered by its document like any other: the daemon
 watches its input addresses, and arkd cosigns and broadcasts the spend. Port 7080 is the public API,
@@ -36,8 +37,9 @@ internal/infrastructure/     implementations of ports, one folder per dependency
                              postgres); arkd implements the emulator port
 internal/interface/grpc/     gRPC handlers, also served as REST, plus the admin web UI in web/
 pkg/template/                the template engine (artifacts, covenants, ECIES sealing), own go.mod
-templates/                   the default templates, embedded and registered at startup; those of
-                             the retired standalone emulator in emulator/, which are not
+templates/                   the default templates, embedded and registered at startup, with
+                             those of arkadec 0.2 in compiler-0.2/; those of the retired
+                             standalone emulator in emulator/, which are not
 test/                        daemon, e2e and scale suites against the regtest stack
 scripts/                     regtest-init.sh
 ```

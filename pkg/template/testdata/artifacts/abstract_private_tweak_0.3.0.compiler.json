@@ -1,0 +1,160 @@
+{
+  "formatVersion": 1,
+  "contractName": "Escrow",
+  "constructorInputs": [
+    {
+      "name": "buyer",
+      "type": "pubkey"
+    },
+    {
+      "name": "seller",
+      "type": "pubkey"
+    },
+    {
+      "name": "amount",
+      "type": "int"
+    },
+    {
+      "name": "digest",
+      "type": "bytes20"
+    }
+  ],
+  "functions": [
+    {
+      "name": "release",
+      "arkade": {
+        "inputs": [
+          {
+            "name": "sellerSig",
+            "type": "signature"
+          }
+        ],
+        "asm": [
+          "OP_0",
+          "OP_INSPECTOUTPUTVALUE",
+          "<amount>",
+          "OP_NUMEQUALVERIFY",
+          "<seller>",
+          "OP_CHECKSIG"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "release",
+          "witness": [
+            {
+              "name": "preimage",
+              "type": "bytes32",
+              "encoding": "raw-32"
+            },
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "OP_SIZE",
+            "32",
+            "OP_EQUALVERIFY",
+            "OP_HASH160",
+            "<digest>",
+            "OP_EQUAL",
+            "OP_VERIFY",
+            "<OPERATOR_KEY:release>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "settle",
+      "arkade": {
+        "inputs": [
+          {
+            "name": "aSig",
+            "type": "signature"
+          },
+          {
+            "name": "bSig",
+            "type": "signature"
+          }
+        ],
+        "asm": [
+          "<buyer>",
+          "OP_CHECKSIGVERIFY",
+          "<seller>",
+          "OP_CHECKSIGVERIFY",
+          "OP_0",
+          "OP_INSPECTOUTPUTVALUE",
+          "<amount>",
+          "OP_GREATERTHANOREQUAL"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "settle",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:settle>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unilateral",
+      "leaves": [
+        {
+          "name": "unilateral",
+          "witness": [
+            {
+              "name": "aSig",
+              "type": "signature",
+              "encoding": "schnorr-64"
+            },
+            {
+              "name": "bSig",
+              "type": "signature",
+              "encoding": "schnorr-64"
+            }
+          ],
+          "asm": [
+            "<OPERATOR_EXIT_DELAY>",
+            "OP_CHECKSEQUENCEVERIFY",
+            "OP_DROP",
+            "<buyer>",
+            "OP_CHECKSIGVERIFY",
+            "<seller>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    }
+  ],
+  "codeHash": "sha256:c6851e5201f6a45b26608384fc8173bdc1cbb713a65cf4b834eb785ef42b94c8",
+  "source": {
+    "entry": "escrow.ark",
+    "files": {
+      "escrow.ark": "pragma arkade ^0.3.0;\n\nimport \"./mutual_exit.ark\";\n\ncontract Escrow(pubkey buyer, pubkey seller, int amount, bytes20 digest)\n    is MutualExit(buyer, seller) {\n  private function release(signature sellerSig) {\n    require(tx.outputs[0].value == amount);\n    require(checkSig(sellerSig, seller));\n  }\n\n  function release(bytes32 preimage, signature operatorSig) tapscript {\n    require(hash160(preimage) == digest);\n    require(checkSig(operatorSig, tweak(operator, release)));\n  }\n\n  override function settle(signature aSig, signature bSig) {\n    require(checkSig(aSig, buyer));\n    require(checkSig(bSig, seller));\n    require(tx.outputs[0].value >= amount);\n  }\n}\n",
+      "mutual_exit.ark": "pragma arkade ^0.3.0;\n\nabstract contract MutualExit(pubkey keyA, pubkey keyB) {\n  virtual function settle(signature aSig, signature bSig) {\n    require(checkSig(aSig, keyA));\n    require(checkSig(bSig, keyB));\n  }\n\n  function unilateral(signature aSig, signature bSig) tapscript {\n    require(older(operatorExitDelay));\n    require(checkMultisig([keyA, keyB], [aSig, bSig]));\n  }\n}\n"
+    }
+  },
+  "compiler": {
+    "name": "arkadec",
+    "version": "0.3.0",
+    "options": {
+      "optimize": true
+    }
+  },
+  "updatedAt": "2026-12-21T11:15:07.465194+00:00",
+  "fingerprint": "sha256:d7cc6852e58b854d927844f9761d7fe348a04bf0204c14ceb4fffe47a4940ece"
+}

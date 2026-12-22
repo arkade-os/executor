@@ -158,5 +158,5 @@ func defaultTemplates(cfg Config) (artifacts, docs map[string][]byte) {
 	if !cfg.DefaultTemplates {
 		return map[string][]byte{}, map[string][]byte{}
 	}
-	return templates.Artifacts, templates.Templates
+	return templates.Registered()
 }

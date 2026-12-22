@@ -159,6 +159,11 @@ func TestRenewalAddress(t *testing.T) {
 			name: "arkd's tweaked key alone", template: arkdDefault(t, "renew.json"),
 			params: defaultParams(t), pkScript: arkdRenewalPkScript,
 		},
+		{
+			name:     "arkd's tweaked key alone, arkadec 0.2",
+			template: arkdDefault(t, "compiler-0.2/renew.json"),
+			params:   defaultParams(t), pkScript: arkdRenewalPkScript,
+		},
 	}
 	for _, f := range fixtures {
 		t.Run(f.name, func(t *testing.T) {
@@ -387,6 +392,63 @@ func TestBoardingThenRenewal(t *testing.T) {
 	}
 }
 
+func TestCollabExitCovenant(t *testing.T) {
+	destination := append([]byte{txscript.OP_0, txscript.OP_DATA_20}, make([]byte, 20)...)
+	elsewhere := append([]byte{txscript.OP_0, txscript.OP_DATA_20}, bytes.Repeat([]byte{1}, 20)...)
+	variables := defaultParams(t).vars(t)
+	delete(variables, "renewal_window")
+	variables["dest_version"] = asm.ScriptNum(0)
+	variables["dest_program"], variables["dest_script"] = destination[2:], destination
+	fixtures := []struct {
+		name string
+		edit func(*intentCheck)
+		err  string
+	}{
+		{name: "the whole coin to the destination"},
+		{name: "a fee at the cap", edit: func(c *intentCheck) { c.tx.TxOut[1].Value -= 1000 }},
+		{
+			name: "a fee above the cap",
+			edit: func(c *intentCheck) { c.tx.TxOut[1].Value -= 1001 }, err: "false stack entry",
+		},
+		{
+			name: "another destination",
+			edit: func(c *intentCheck) { c.tx.TxOut[1].PkScript = elsewhere },
+			err:  "OP_EQUALVERIFY failed",
+		},
+		{
+			name: "a payout that stays offchain",
+			edit: func(c *intentCheck) { c.msg.OnchainOutputIndexes = []int{} },
+			err:  "OP_EQUALVERIFY failed",
+		},
+	}
+	for _, def := range arkdDefaults(t, "collab_exit.json") {
+		t.Run(def.compiler, func(t *testing.T) {
+			vtxo := sourceWith(t, 100_000)
+			lockTo(vtxo, instantiateWith(t, def.template, variables).PkScript(0))
+			sources := []*model.Source{vtxo}
+			act, err := instantiateWith(t, def.template, variables, vtxo).
+				Build(sources, model.Fee{Dust: 330})
+			require.NoError(t, err)
+			require.Equal(t, destination, act.Tx.UnsignedTx.TxOut[1].PkScript)
+			for _, f := range fixtures {
+				t.Run(f.name, func(t *testing.T) {
+					err := runIntent(t, act, sources, 0, func(c *intentCheck) {
+						c.msg.OnchainOutputIndexes = []int{1}
+						if f.edit != nil {
+							f.edit(c)
+						}
+					})
+					if f.err != "" {
+						require.ErrorContains(t, err, f.err)
+						return
+					}
+					require.NoError(t, err)
+				})
+			}
+		})
+	}
+}
+
 func TestCounterIncrements(t *testing.T) {
 	counter := parseFixture(t, "counter.json")
 	require.Len(t, counter.Inputs(), 2)
@@ -463,13 +525,13 @@ func TestVHTLCClaimCovenant(t *testing.T) {
 }
 
 func TestHTLCCovenant(t *testing.T) {
-	tmpl := parseFixture(t, "htlc.json")
 	held := make([]byte, 34)
 	for i := range held {
 		held[i] = byte(i + 1)
 	}
 	lookedUp := slices.Clone(held[:32])
 	slices.Reverse(lookedUp)
+	gidx := asm.ScriptNum(int64(binary.LittleEndian.Uint16(held[32:])))
 	lessSats := func(n int64) func(*testing.T, *wire.MsgTx) {
 		return func(_ *testing.T, tx *wire.MsgTx) { tx.TxOut[0].Value -= n }
 	}
@@ -511,47 +573,50 @@ func TestHTLCCovenant(t *testing.T) {
 		},
 		{name: "a coin without an asset it needs none of", withoutAsset: true},
 	}
-	for _, f := range fixtures {
-		t.Run(f.name, func(t *testing.T) {
-			variables := htlcVariables(t, f.minClaimSat, f.claimFeeCapSat)
-			variables["asset_txid"] = lookedUp
-			variables["asset_gidx"] = asm.ScriptNum(int64(binary.LittleEndian.Uint16(held[32:])))
-			variables["min_asset_amount"] = asm.ScriptNum(f.minAssetAmount)
-			htlc := sourceWith(t, 100_000)
-			lockTo(htlc, instantiateWith(t, tmpl, variables).PkScript(0))
-			if !f.withoutAsset {
-				htlc.Assets = []model.Asset{{ID: held, Amount: 21}}
-			}
-			act, err := instantiateWith(t, tmpl, variables, htlc).
-				Build([]*model.Source{htlc}, model.Fee{Dust: 330})
-			if f.ineligible {
-				require.ErrorIs(t, err, failure.ErrIneligible)
-				require.NotErrorIs(t, err, failure.ErrUnaffordable)
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(
-				t, append([]byte{0x51, 0x20}, variables["receiver_program"]...),
-				act.Tx.UnsignedTx.TxOut[0].PkScript,
-			)
-			require.EqualValues(t, 100_000, act.Tx.UnsignedTx.TxOut[0].Value)
+	for _, def := range arkdDefaults(t, "htlc.json") {
+		t.Run(def.compiler, func(t *testing.T) {
+			for _, f := range fixtures {
+				t.Run(f.name, func(t *testing.T) {
+					variables := htlcVariables(t, f.minClaimSat, f.claimFeeCapSat)
+					variables["asset_txid"] = lookedUp
+					variables["asset_gidx"] = gidx
+					variables["min_asset_amount"] = asm.ScriptNum(f.minAssetAmount)
+					htlc := sourceWith(t, 100_000)
+					lockTo(htlc, instantiateWith(t, def.template, variables).PkScript(0))
+					if !f.withoutAsset {
+						htlc.Assets = []model.Asset{{ID: held, Amount: 21}}
+					}
+					act, err := instantiateWith(t, def.template, variables, htlc).
+						Build([]*model.Source{htlc}, model.Fee{Dust: 330})
+					if f.ineligible {
+						require.ErrorIs(t, err, failure.ErrIneligible)
+						require.NotErrorIs(t, err, failure.ErrUnaffordable)
+						return
+					}
+					require.NoError(t, err)
+					require.Equal(
+						t, append([]byte{0x51, 0x20}, variables["receiver_program"]...),
+						act.Tx.UnsignedTx.TxOut[0].PkScript,
+					)
+					require.EqualValues(t, 100_000, act.Tx.UnsignedTx.TxOut[0].Value)
 
-			err = spendEdited(t, act, htlc, func(tx *wire.MsgTx) {
-				if f.edit != nil {
-					f.edit(t, tx)
-				}
-			})
-			if f.err != "" {
-				require.ErrorContains(t, err, f.err)
-				return
+					err = spendEdited(t, act, htlc, func(tx *wire.MsgTx) {
+						if f.edit != nil {
+							f.edit(t, tx)
+						}
+					})
+					if f.err != "" {
+						require.ErrorContains(t, err, f.err)
+						return
+					}
+					require.NoError(t, err)
+				})
 			}
-			require.NoError(t, err)
 		})
 	}
 }
 
 func TestHTLCOnchainCovenant(t *testing.T) {
-	tmpl := parseFixture(t, "htlc_onchain.json")
 	fixtures := []struct {
 		name                                string
 		minClaimSat, minAssetAmount, charge int64
@@ -581,37 +646,41 @@ func TestHTLCOnchainCovenant(t *testing.T) {
 			err:  "OP_EQUALVERIFY failed",
 		},
 	}
-	for _, f := range fixtures {
-		t.Run(f.name, func(t *testing.T) {
-			variables := htlcVariables(t, f.minClaimSat, 500)
-			variables["min_asset_amount"] = asm.ScriptNum(f.minAssetAmount)
-			htlc := sourceWith(t, 100_000)
-			lockTo(htlc, instantiateWith(t, tmpl, variables).PkScript(0))
-			act, err := instantiateWith(t, tmpl, variables, htlc).Build(
-				[]*model.Source{htlc},
-				model.Fee{Dust: 330, Onchain: func(int) uint64 { return uint64(f.charge) }},
-			)
-			if f.refused != nil {
-				require.ErrorIs(t, err, f.refused)
-				require.Equal(
-					t, errors.Is(f.refused, failure.ErrUnaffordable),
-					errors.Is(err, failure.ErrUnaffordable),
-				)
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(
-				t, append([]byte{0x51, 0x20}, variables["receiver_program"]...),
-				act.Tx.UnsignedTx.TxOut[0].PkScript,
-			)
-			require.Equal(t, 100_000-f.charge, act.Tx.UnsignedTx.TxOut[0].Value)
+	for _, def := range arkdDefaults(t, "htlc_onchain.json") {
+		t.Run(def.compiler, func(t *testing.T) {
+			for _, f := range fixtures {
+				t.Run(f.name, func(t *testing.T) {
+					variables := htlcVariables(t, f.minClaimSat, 500)
+					variables["min_asset_amount"] = asm.ScriptNum(f.minAssetAmount)
+					htlc := sourceWith(t, 100_000)
+					lockTo(htlc, instantiateWith(t, def.template, variables).PkScript(0))
+					act, err := instantiateWith(t, def.template, variables, htlc).Build(
+						[]*model.Source{htlc},
+						model.Fee{Dust: 330, Onchain: func(int) uint64 { return uint64(f.charge) }},
+					)
+					if f.refused != nil {
+						require.ErrorIs(t, err, f.refused)
+						require.Equal(
+							t, errors.Is(f.refused, failure.ErrUnaffordable),
+							errors.Is(err, failure.ErrUnaffordable),
+						)
+						return
+					}
+					require.NoError(t, err)
+					require.Equal(
+						t, append([]byte{0x51, 0x20}, variables["receiver_program"]...),
+						act.Tx.UnsignedTx.TxOut[0].PkScript,
+					)
+					require.Equal(t, 100_000-f.charge, act.Tx.UnsignedTx.TxOut[0].Value)
 
-			err = spendEdited(t, act, htlc, f.edit)
-			if f.err != "" {
-				require.ErrorContains(t, err, f.err)
-				return
+					err = spendEdited(t, act, htlc, f.edit)
+					if f.err != "" {
+						require.ErrorContains(t, err, f.err)
+						return
+					}
+					require.NoError(t, err)
+				})
 			}
-			require.NoError(t, err)
 		})
 	}
 }
@@ -950,6 +1019,25 @@ func defaultFlavours(t *testing.T) []defaultFlavour {
 			renewalPkScript: arkdRenewalPkScript,
 			renew:           arkdDefault(t, "renew.json"), board: arkdDefault(t, "board.json"),
 		},
+		{
+			name: "arkd, arkadec 0.2", keys: model.Keys{Operator: testKey(t, 3)},
+			renewalPkScript: arkdRenewalPkScript,
+			renew:           arkdDefault(t, "compiler-0.2/renew.json"),
+			board:           arkdDefault(t, "compiler-0.2/board.json"),
+		},
+	}
+}
+
+type compiledDefault struct {
+	compiler string
+	template *Template
+}
+
+func arkdDefaults(t *testing.T, name string) []compiledDefault {
+	t.Helper()
+	return []compiledDefault{
+		{compiler: "arkadec 0.3", template: arkdDefault(t, name)},
+		{compiler: "arkadec 0.2", template: arkdDefault(t, "compiler-0.2/"+name)},
 	}
 }
 
@@ -983,6 +1071,7 @@ func artifacts(t testing.TB) map[string][]byte {
 	for _, dir := range []string{
 		filepath.Join("..", "..", "..", "testdata"),
 		filepath.Join("..", "..", "..", "..", "..", "templates", "emulator"),
+		filepath.Join("..", "..", "..", "..", "..", "templates", "compiler-0.2"),
 		filepath.Join("..", "..", "..", "..", "..", "templates"),
 	} {
 		found, err := filepath.Glob(filepath.Join(dir, "artifacts", "*.json"))

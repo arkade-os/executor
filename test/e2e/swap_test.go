@@ -38,18 +38,22 @@ func TestVHTLCClaimIsPrompt(t *testing.T) {
 
 func TestDefaultHTLCClaim(t *testing.T) {
 	d := start(t)
-	claim := defaultTemplate(t, "htlc.json")
-	swap := newHTLC(t, d, claim)
+	alice := fundedWallet(t)
+	for _, def := range defaultTemplates(t, "htlc.json") {
+		t.Run(def.compiler, func(t *testing.T) {
+			swap := newHTLC(t, d, def.templateID)
 
-	w := registerDelegation(t, d, claim, swap.variables)
-	funding, err := fundedWallet(t).SendOffChain(
-		t.Context(), []clientlib.Receiver{{To: w.Inputs[0].Address, Amount: 10_000}},
-	)
-	require.NoError(t, err)
-	paid := waitForVtxo(t, d, hex.EncodeToString(swap.receiverScript), funding)
-	require.EqualValues(t, 10_000, paid.Amount)
-	requirePreimage(t, d, paid, swap)
-	oneSucceeded(t, d, w.Id)
+			w := registerDelegation(t, d, def.templateID, swap.variables)
+			funding, err := alice.SendOffChain(
+				t.Context(), []clientlib.Receiver{{To: w.Inputs[0].Address, Amount: 10_000}},
+			)
+			require.NoError(t, err)
+			paid := waitForVtxo(t, d, hex.EncodeToString(swap.receiverScript), funding)
+			require.EqualValues(t, 10_000, paid.Amount)
+			requirePreimage(t, d, paid, swap)
+			oneSucceeded(t, d, w.Id)
+		})
+	}
 }
 
 func TestDefaultHTLCClaimSkipsACoinBelowTheLeastAmount(t *testing.T) {
@@ -131,37 +135,42 @@ func TestDefaultHTLCClaimSkipsACoinWithoutTheAsset(t *testing.T) {
 
 func TestDefaultOnchainHTLCClaim(t *testing.T) {
 	d := start(t)
-	claim := defaultTemplate(t, "htlc_onchain.json")
-	swap := newHTLC(t, d, claim)
-	swap.variables["min_claim_sat"] = daemon.ScriptNum(18_000)
-	swap.variables["claim_fee_cap_sat"] = daemon.ScriptNum(2_000)
+	for _, def := range defaultTemplates(t, "htlc_onchain.json") {
+		t.Run(def.compiler, func(t *testing.T) {
+			swap := newHTLC(t, d, def.templateID)
+			swap.variables["min_claim_sat"] = daemon.ScriptNum(18_000)
+			swap.variables["claim_fee_cap_sat"] = daemon.ScriptNum(2_000)
 
-	w := registerDelegation(t, d, claim, swap.variables)
-	faucet(t, w.Inputs[0].Address, 20_000)
-	oneSucceeded(t, d, w.Id)
-	mine(t, 1)
+			w := registerDelegation(t, d, def.templateID, swap.variables)
+			faucet(t, w.Inputs[0].Address, 20_000)
+			oneSucceeded(t, d, w.Id)
+			mine(t, 1)
 
-	addr, err := address.NewAddressTaproot(swap.receiverScript[2:], &chaincfg.RegressionNetParams)
-	require.NoError(t, err)
-	var paid []struct {
-		Txid  string `json:"txid"`
-		Value int64  `json:"value"`
+			addr, err := address.NewAddressTaproot(
+				swap.receiverScript[2:], &chaincfg.RegressionNetParams,
+			)
+			require.NoError(t, err)
+			var paid []struct {
+				Txid  string `json:"txid"`
+				Value int64  `json:"value"`
+			}
+			require.Eventually(t, func() bool {
+				getJSON(t, explorerURL+"/address/"+addr.EncodeAddress()+"/utxo", &paid)
+				return len(paid) == 1
+			}, 30*time.Second, time.Second, "the receiver was not paid")
+			require.GreaterOrEqual(t, paid[0].Value, int64(18_000))
+			var claimTx struct {
+				Vin []struct {
+					Witness []string `json:"witness"`
+				} `json:"vin"`
+			}
+			getJSON(t, explorerURL+"/tx/"+paid[0].Txid, &claimTx)
+			require.Contains(
+				t, claimTx.Vin[0].Witness, hex.EncodeToString(swap.preimage),
+				"the claim reveals the preimage",
+			)
+		})
 	}
-	require.Eventually(t, func() bool {
-		getJSON(t, explorerURL+"/address/"+addr.EncodeAddress()+"/utxo", &paid)
-		return len(paid) == 1
-	}, 30*time.Second, time.Second, "the receiver was not paid")
-	require.GreaterOrEqual(t, paid[0].Value, int64(18_000))
-	var claimTx struct {
-		Vin []struct {
-			Witness []string `json:"witness"`
-		} `json:"vin"`
-	}
-	getJSON(t, explorerURL+"/tx/"+paid[0].Txid, &claimTx)
-	require.Contains(
-		t, claimTx.Vin[0].Witness, hex.EncodeToString(swap.preimage),
-		"the claim reveals the preimage",
-	)
 }
 
 func TestStreamClaim(t *testing.T) {
@@ -278,9 +287,24 @@ func newSwap(t *testing.T, d executor, templateID string) swap {
 	}
 }
 
+type compiledDefault struct{ compiler, templateID string }
+
+func defaultTemplates(t *testing.T, name string) []compiledDefault {
+	t.Helper()
+	return []compiledDefault{
+		{compiler: "arkadec 0.3", templateID: defaultTemplate(t, name)},
+		{compiler: "arkadec 0.2", templateID: documentID(t, templates.Compiler02Templates[name])},
+	}
+}
+
 func defaultTemplate(t *testing.T, name string) string {
 	t.Helper()
-	doc, err := template.Decode(templates.Templates[name])
+	return documentID(t, templates.Templates[name])
+}
+
+func documentID(t *testing.T, document []byte) string {
+	t.Helper()
+	doc, err := template.Decode(document)
 	require.NoError(t, err)
 	return doc.ID()
 }
