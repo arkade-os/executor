@@ -23,14 +23,22 @@ const hashedDoc = `{"contractName":"C",
 
 func TestCodeHash(t *testing.T) {
 	t.Run("matches the compiler", func(t *testing.T) {
-		for _, path := range []string{
-			"../../../../../templates/artifacts/delegated_vtxo.json",
-			"../../../../../templates/artifacts/delegated_boarding.json",
-			"../../../../../templates/artifacts/htlc.json",
+		paths := []string{
 			"../../../testdata/artifacts/literal_children_0.2.0.compiler.json",
 			"../../../testdata/artifacts/literal_children2_0.2.0.compiler.json",
+			"../../../testdata/artifacts/abstract_private_tweak_0.3.0.compiler.json",
+		}
+		for _, defaults := range []string{
+			"../../../../../templates/artifacts/*.json",
+			"../../../../../templates/compiler-*/artifacts/*.json",
 		} {
-			t.Run(filepath.Base(path), func(t *testing.T) {
+			found, err := filepath.Glob(defaults)
+			require.NoError(t, err)
+			require.NotEmpty(t, found, defaults)
+			paths = append(paths, found...)
+		}
+		for _, path := range paths {
+			t.Run(strings.TrimLeft(path, "./"), func(t *testing.T) {
 				doc, err := os.ReadFile(path)
 				require.NoError(t, err)
 				var compiled struct{ CodeHash string }

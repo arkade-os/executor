@@ -1,4 +1,4 @@
-pragma arkade ^0.2.0;
+pragma arkade ^0.3.0;
 
 contract DelegatedVtxo(
   pubkey owner,
@@ -6,7 +6,6 @@ contract DelegatedVtxo(
   int renewalWindow,
   int maxFee
 ) {
-  @allow(unsigned-spend-path, "the owner delegates renewal, the output keeps its script and assets")
   function renew() {
     require(checkTime(this.expiry - renewalWindow));
     require(tx.proof.field("type") == "register");

@@ -21,7 +21,7 @@
     {
       "name": "htlc",
       "contract": {
-        "definition": {"artifact": "f132858ec8e3307b3eee8adef29a18ad32f38aac24df32012187bc1308685762"},
+        "definition": {"artifact": "fec0eb3e95d767d6aaf44e76c933f7408c3a1c2bdd8d6788ad7282c0a4f2b506"},
         "arguments": {
           "sender": "<sender>",
           "receiver": "<receiver>",

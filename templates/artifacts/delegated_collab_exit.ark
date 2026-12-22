@@ -1,4 +1,4 @@
-pragma arkade ^0.2.0;
+pragma arkade ^0.3.0;
 
 contract DelegatedCollabExit(
   pubkey owner,
@@ -6,7 +6,6 @@ contract DelegatedCollabExit(
   ScriptPubKey destination,
   int maxFee
 ) {
-  @allow(unsigned-spend-path, "the owner delegates the exit, the onchain output pays the destination")
   function collabExit() {
     require(tx.proof.field("type") == "register");
     require(tx.proof.field("onchain_output_indexes") == "[1]");

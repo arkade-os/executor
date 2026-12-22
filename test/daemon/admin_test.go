@@ -100,8 +100,11 @@ func TestDeleteTemplateRefusedWhileReferenced(t *testing.T) {
 func TestDefaultTemplates(t *testing.T) {
 	d := Start(t)
 	d = d.Restart(t, func(c *config.Config) { c.DefaultTemplates = true })
-	shipped := len(templates.Templates)
-	require.Equal(t, len(templates.Artifacts), tableRows(t, d, "artifacts"))
+	shipped := len(templates.Templates) + len(templates.Compiler02Templates)
+	require.Equal(
+		t, len(templates.Artifacts)+len(templates.Compiler02Artifacts),
+		tableRows(t, d, "artifacts"),
+	)
 	all, err := d.Client.ListTemplates(t.Context(), &executorv1.ListTemplatesRequest{})
 	require.NoError(t, err)
 	require.Len(t, all.GetTemplates(), shipped)

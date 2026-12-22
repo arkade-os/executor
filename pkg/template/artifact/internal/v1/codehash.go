@@ -42,7 +42,7 @@ var (
 )
 
 // CodeHash is the compiler's name-free codeHash of d, each child contract pinned in contracts:
-// https://github.com/arkade-os/compiler/blob/v0.2.0/docs/artifact.md#verifying-artifacts
+// https://github.com/arkade-os/compiler/blob/v0.3.0/docs/artifact.md#verifying-artifacts
 func CodeHash(d Definition, contracts map[string]string) (string, error) {
 	if err := d.checkHashedNames(); err != nil {
 		return "", err

@@ -1,4 +1,4 @@
-pragma arkade ^0.2.0;
+pragma arkade ^0.3.0;
 
 contract UnifiedHTLC(
   pubkey sender,
@@ -27,7 +27,6 @@ contract UnifiedHTLC(
     return i;
   }
 
-  @allow(unsigned-spend-path, "nonInteractiveClaim also needs the preimage, and pays the receiver")
   function payReceiver() {
     int i = payoutIndex();
     let paid = tx.outputs[i].script;
@@ -40,7 +39,6 @@ contract UnifiedHTLC(
     }
   }
 
-  @allow(unsigned-spend-path, "the refund covenants pay the sender")
   function paySender() {
     int i = payoutIndex();
     let paid = tx.outputs[i].script;

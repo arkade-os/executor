@@ -1,4 +1,4 @@
-pragma arkade ^0.2.0;
+pragma arkade ^0.3.0;
 
 contract DelegatedBoarding(
   pubkey owner,
@@ -6,7 +6,6 @@ contract DelegatedBoarding(
   bytes32 renewalProgram,
   int maxFee
 ) {
-  @allow(unsigned-spend-path, "the owner delegates boarding, the output pays the renewal program")
   function board() {
     require(tx.proof.field("type") == "register");
     require(tx.proof.field("onchain_output_indexes") == "[]");

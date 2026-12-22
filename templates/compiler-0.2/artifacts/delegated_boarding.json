@@ -1,0 +1,139 @@
+{
+  "formatVersion": 1,
+  "contractName": "DelegatedBoarding",
+  "constructorInputs": [
+    {
+      "name": "owner",
+      "type": "pubkey"
+    },
+    {
+      "name": "boardingExitDelay",
+      "type": "int"
+    },
+    {
+      "name": "renewalProgram",
+      "type": "bytes32"
+    },
+    {
+      "name": "maxFee",
+      "type": "int"
+    }
+  ],
+  "functions": [
+    {
+      "name": "board",
+      "arkade": {
+        "inputs": [],
+        "asm": [
+          "0x74797065",
+          "OP_INSPECTINTENTMESSAGE",
+          "OP_VERIFY",
+          "0x7265676973746572",
+          "OP_EQUALVERIFY",
+          "0x6f6e636861696e5f6f75747075745f696e6465786573",
+          "OP_INSPECTINTENTMESSAGE",
+          "OP_VERIFY",
+          "0x5b5d",
+          "OP_EQUALVERIFY",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "1",
+          "OP_SUB",
+          "OP_DUP",
+          "OP_INSPECTOUTPUTSCRIPTPUBKEY",
+          "1",
+          "OP_NUMEQUALVERIFY",
+          "<renewalProgram>",
+          "OP_EQUALVERIFY",
+          "OP_INSPECTOUTPUTVALUE",
+          "<maxFee>",
+          "OP_ADD",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "OP_INSPECTINPUTVALUE",
+          "OP_GREATERTHANOREQUAL"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "board",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY:board>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "collabSpend",
+      "leaves": [
+        {
+          "name": "collabSpend",
+          "witness": [
+            {
+              "name": "ownerSig",
+              "type": "signature",
+              "encoding": "schnorr-64"
+            },
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<owner>",
+            "OP_CHECKSIGVERIFY",
+            "<OPERATOR_KEY>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "exit",
+      "leaves": [
+        {
+          "name": "exit",
+          "witness": [
+            {
+              "name": "ownerSig",
+              "type": "signature",
+              "encoding": "schnorr-64"
+            }
+          ],
+          "asm": [
+            "<boardingExitDelay>",
+            "OP_CHECKSEQUENCEVERIFY",
+            "OP_DROP",
+            "<owner>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    }
+  ],
+  "codeHash": "sha256:d2222e66b79d8f3609c7ec4dd457e3b0f201ee112890c8d7c6ad5fe8ce3a3377",
+  "source": {
+    "entry": "delegated_boarding.ark",
+    "files": {
+      "delegated_boarding.ark": "pragma arkade ^0.2.0;\n\ncontract DelegatedBoarding(\n  pubkey owner,\n  int boardingExitDelay,\n  bytes32 renewalProgram,\n  int maxFee\n) {\n  @allow(unsigned-spend-path, \"the owner delegates boarding, the output pays the renewal program\")\n  function board() {\n    require(tx.proof.field(\"type\") == \"register\");\n    require(tx.proof.field(\"onchain_output_indexes\") == \"[]\");\n    let funds = this.activeInputIndex - 1;\n    let script = tx.outputs[funds].script;\n    require(script.version == 1);\n    require(script.program == renewalProgram);\n    require(tx.outputs[funds].value + maxFee >= tx.input.current.value);\n  }\n\n  function collabSpend(signature ownerSig, signature operatorSig) tapscript {\n    require(checkMultisig([owner, operator], [ownerSig, operatorSig]));\n  }\n\n  function exit(signature ownerSig) tapscript {\n    require(older(boardingExitDelay));\n    require(checkSig(ownerSig, owner));\n  }\n}\n"
+    }
+  },
+  "compiler": {
+    "name": "arkadec",
+    "version": "0.2.0",
+    "options": {
+      "optimize": true
+    }
+  },
+  "updatedAt": "2026-12-09T19:00:00.510+00:00",
+  "fingerprint": "sha256:6e60b036205e4e26b3cdad1152eed01a84aadc03826d19c613cf0d450201e3ee"
+}

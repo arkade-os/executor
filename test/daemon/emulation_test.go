@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"net/http"
 	"testing"
 	"time"
 
@@ -154,6 +155,32 @@ func TestDefaultOnchainHTLCClaimSkipsACoinThatCannotPayTheFee(t *testing.T) {
 	txs := d.Chain.Broadcasts()
 	require.Len(t, txs, 1)
 	require.GreaterOrEqual(t, txs[0].TxOut[0].Value, int64(10_000))
+}
+
+func TestDefaultRenewalsOfBothCompilersShareOneAddress(t *testing.T) {
+	d := Start(t, WithSessions(time.Second, 128))
+	for _, doc := range templates.Compiler02Artifacts {
+		code, body := post(t, d.AdminURL+"/v1/artifact", map[string]string{"document": string(doc)})
+		require.Equal(t, http.StatusOK, code, string(body))
+	}
+	formerID := registerDoc(t, d, templates.Compiler02Templates["renew.json"])
+	former := renewalDelegation(t, d, formerID, 1024, 1000)
+
+	d = d.Restart(t, WithSessions(time.Second, 128), WithDefaultTemplates)
+	require.Equal(
+		t, len(templates.Templates)+len(templates.Compiler02Templates),
+		tableRows(t, d, "templates"),
+	)
+	currentID := defaultTemplate(t, "renew.json")
+	current := registerDelegationWith(t, d, currentID, former.Variables)
+	require.NotEqual(t, former.ID, current.ID)
+	require.Equal(t, former.Inputs[0].Script, current.Inputs[0].Script)
+
+	d.Arkd.FundAged(former.Inputs[0].Script, 10_000, time.Hour, time.Now().Add(500*time.Second))
+	waitAttempts(t, d, former.ID, 1, "succeeded")
+	require.Empty(t, listAttempts(t, d, current.ID), "one delegation renews the coin")
+	require.Zero(t, failures(t, d, formerID))
+	require.Zero(t, failures(t, d, currentID))
 }
 
 func renewKeys(t *testing.T, w delegation) []*btcec.PublicKey {
