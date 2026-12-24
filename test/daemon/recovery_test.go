@@ -194,7 +194,9 @@ func TestStopWaitsForTheBatchInFlight(t *testing.T) {
 // An entry queued and not yet registered goes when its delegation is cancelled or its coin is
 // spent.
 func TestQueuedEntriesAreWithdrawn(t *testing.T) {
-	d := Start(t, WithSessions(time.Second, 1), func(c *config.Config) { c.IntentsPerBatch = 1 })
+	d := Start(
+		t, WithSessions(time.Second, 1), func(c *config.Config) { c.Execution.IntentsPerBatch = 1 },
+	)
 	d.Arkd.PauseBatches(true)
 	_, templateID := registerRenewal(t, d)
 	var delegations []delegation

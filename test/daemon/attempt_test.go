@@ -71,7 +71,7 @@ func TestRestartBeforeArkdTookTheTransactionFailsTheAttempt(t *testing.T) {
 	d := Start(t, WithSealingKey)
 	w, _ := claimDelegation(t, d)
 
-	d.Arkd.Hang(true, false)
+	d.Arkd.HangBeforeSubmit(true)
 	outpoint := d.Arkd.Fund(w.Inputs[0].Script, 10_000, time.Now().Add(time.Hour))
 	var attempts []attempt
 	require.Eventually(t, func() bool {
@@ -80,7 +80,7 @@ func TestRestartBeforeArkdTookTheTransactionFailsTheAttempt(t *testing.T) {
 	}, 5*time.Second, 50*time.Millisecond)
 	require.Empty(t, d.Arkd.submitted())
 
-	d.Arkd.Hang(false, false)
+	d.Arkd.HangBeforeSubmit(false)
 	d = d.Restart(
 		t, WithSealingKey, WithLandingWindow(time.Second), WithRetryDelay(100*time.Millisecond),
 	)
@@ -103,7 +103,7 @@ func TestRestartAfterArkdFinalizedSucceedsOnceTheCoinsAreSpent(t *testing.T) {
 	d := Start(t, WithSealingKey)
 	w, _ := claimDelegation(t, d)
 
-	d.Arkd.Hang(false, true)
+	d.Arkd.HangAfterFinalize(true)
 	outpoint := d.Arkd.Fund(w.Inputs[0].Script, 10_000, time.Now().Add(time.Hour))
 	var attempts []attempt
 	require.Eventually(t, func() bool {
@@ -113,7 +113,7 @@ func TestRestartAfterArkdFinalizedSucceedsOnceTheCoinsAreSpent(t *testing.T) {
 	require.Equal(t, "submitted", attempts[0].Status)
 	txid := attempts[0].Txid
 
-	d.Arkd.Hang(false, false)
+	d.Arkd.HangAfterFinalize(false)
 	d = d.Restart(t, WithSealingKey, WithLandingWindow(time.Minute))
 	d.Arkd.Spend(outpoint, txid)
 	require.Eventually(t, func() bool {

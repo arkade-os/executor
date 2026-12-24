@@ -23,7 +23,7 @@ Daemon stand-ins, two inputs each:
 
 ```bash
 skills/verify-executor/scripts/verify.sh daemon \
-  '^(TestTwoVirtualInputsSpendTogether|TestTwoOnchainInputsAreSignedTogether|TestOnchainCoinIsSignedBroadcastThenSucceedsOnceSpent)$'
+  '^(TestTwoVirtualInputsSpendTogether|TestTwoOnchainInputsAreCosignedTogether|TestOnchainCoinIsCosignedAndBroadcastByArkd)$'
 ```
 
 Read `test/daemon/multi_input_test.go`. The virtual journey funds the first input and must not
@@ -37,7 +37,7 @@ Repository and domain checks, after `make pg` when Postgres is not already up:
 
 ```bash
 go test -count=1 -timeout 10m \
-  -run '^(TestNewDelegationRegistersEveryInput|TestNewDelegationRefusesTwoSlotsOnTheSameScript|TestNewDelegationRefusesOperatorKeyOnAnOnchainLeaf|TestDelegationGetByAddressFindsAnyInput|TestReadySkipsInfeasibleAndBackedOffTuples|TestReadyWaitsForSequenceAndTxLocktime|TestBuildOnchainTakesTheFeeFromTheNamedInput|TestAttributeFollowsTheSpenderTransaction|TestSettleLeavesADisappearanceSubmitted|TestSettleAdoptsOneObservedSpender|TestSettleFindsAnOnchainSpender|TestRebroadcastSendsOnlyAWitnessTransaction|TestNewTemplateRefusesAllOutputs)$' \
+  -run '^(TestNewDelegationRegistersEveryInput|TestNewDelegationRefusesTwoSlotsOnTheSameScript|TestNewDelegationRefusesOperatorKeyOnAnOnchainLeaf|TestDelegationGetByAddressFindsAnyInput|TestReadySkipsInfeasibleAndBackedOffTuples|TestReadyWaitsForSequenceAndTxLocktime|TestBuildOnchainTakesTheFeeFromTheNamedInput|TestAttribute|TestSettle|TestRebroadcast|TestNewTemplateRefusesAllOutputs)$' \
   ./internal/core/domain/delegation/ ./internal/core/domain/execution/ \
   ./internal/core/domain/registry/ ./internal/core/application/execution/ \
   ./internal/infrastructure/postgres/

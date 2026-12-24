@@ -6,16 +6,14 @@ import (
 	"math"
 
 	"github.com/arkade-os/arkd/pkg/ark-lib/arkfee"
-	"github.com/arkade-os/executor/pkg/template/internal/asm"
 	"github.com/arkade-os/executor/pkg/template/internal/failure"
 	"github.com/arkade-os/executor/pkg/template/internal/model"
 	"github.com/btcsuite/btcd/wire/v2"
 )
 
 type fee struct {
-	from        int
-	max         uint64
-	maxVariable string // an int variable holding max
+	from int
+	max  intValue
 }
 
 // maxFeeRounds bounds the search for an intent fee that prices its own outputs.
@@ -34,11 +32,9 @@ func (c *compiler) fees() error {
 	if f.from, err = c.inputIndex(s.From, "fees"); err != nil {
 		return err
 	}
-	max, name, err := c.intVariable(s.Max)
-	if err != nil {
+	if f.max, err = c.intValue(s.Max); err != nil {
 		return err
 	}
-	f.max, f.maxVariable = uint64(max), name
 	c.t.fee = f
 	return nil
 }
@@ -49,11 +45,7 @@ func (i *Instance) feeCap() uint64 {
 	if f == nil {
 		return 0
 	}
-	if f.maxVariable == "" {
-		return f.max
-	}
-	n, _ := asm.ParseScriptNum(i.vars[f.maxVariable])
-	return uint64(n)
+	return uint64(i.intValue(f.max))
 }
 
 // the Ark server charges inputs plus outputs at the amounts they receive once it is paid

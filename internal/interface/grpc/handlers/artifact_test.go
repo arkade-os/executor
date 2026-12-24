@@ -66,23 +66,10 @@ func TestGetArtifactErrors(t *testing.T) {
 
 func testHandler(t *testing.T, maxArtifacts int) *Executor {
 	t.Helper()
-	return testHandlerWithLimits(
+	h, _, _ := testHandlerAndStores(
 		t, maxArtifacts, delegationapp.Limits{MinDelegationExpiry: 24 * time.Hour},
 	)
-}
-
-func testHandlerWithLimits(t *testing.T, maxArtifacts int, limits delegationapp.Limits) *Executor {
-	t.Helper()
-	h, _ := testHandlerAndCoins(t, maxArtifacts, limits)
 	return h
-}
-
-func testHandlerAndCoins(
-	t *testing.T, maxArtifacts int, limits delegationapp.Limits,
-) (*Executor, *coins) {
-	t.Helper()
-	h, coins, _ := testHandlerAndStores(t, maxArtifacts, limits)
-	return h, coins
 }
 
 func testHandlerAndStores(

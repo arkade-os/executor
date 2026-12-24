@@ -116,9 +116,7 @@ type Database interface {
 type Emulator interface {
 	// SubmitTx has an offchain transaction and its checkpoints cosigned and finalized, given
 	// base64 psbts.
-	SubmitTx(
-		ctx context.Context, tx string, checkpoints []string,
-	) (signedTx string, signedCheckpoints []string, err error)
+	SubmitTx(ctx context.Context, tx string, checkpoints []string) error
 	// SubmitOnchainTx has a bitcoin transaction cosigned and broadcast, given a base64 psbt.
 	SubmitOnchainTx(ctx context.Context, tx string) error
 }

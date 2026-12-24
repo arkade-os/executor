@@ -17,24 +17,6 @@ const (
 	digestHeader = "x-digest"
 )
 
-// IsDigestMismatch reports whether err is DIGEST_MISMATCH, after which GetCachedInfo is fresh.
-func IsDigestMismatch(err error) bool {
-	if err == nil {
-		return false
-	}
-	st, ok := status.FromError(err)
-	if !ok {
-		return false
-	}
-	for _, detail := range st.Details() {
-		if d, ok := detail.(*arkv1.ErrorDetails); ok &&
-			d.GetName() == errors.DIGEST_MISMATCH.Name {
-			return true
-		}
-	}
-	return false
-}
-
 // unaryDigestInterceptor returns a gRPC unary client interceptor that sets digestHeader=digest to
 // the outgoing metadata of every unary RPC.
 func unaryDigestInterceptor(getDigest func() string) grpc.UnaryClientInterceptor {
@@ -66,6 +48,22 @@ func streamDigestInterceptor(getDigest func() string) grpc.StreamClientIntercept
 	}
 }
 
+func isDigestMismatch(err error) bool {
+	if err == nil {
+		return false
+	}
+	st, ok := status.FromError(err)
+	if !ok {
+		return false
+	}
+	for _, detail := range st.Details() {
+		if d, ok := detail.(*arkv1.ErrorDetails); ok && d.GetName() == errors.DIGEST_MISMATCH.Name {
+			return true
+		}
+	}
+	return false
+}
+
 // withDigestRefresh runs call and, if it fails with the server's DIGEST_MISMATCH
 // error (the client's cached digest is stale because the server's config
 // changed), refreshes the digest via GetInfo — which is exempt from the digest
@@ -75,7 +73,7 @@ func withDigestRefresh[T any](
 	a *grpcClient, ctx context.Context, call func() (T, error),
 ) (T, error) {
 	res, err := call()
-	if !IsDigestMismatch(err) {
+	if !isDigestMismatch(err) {
 		return res, err
 	}
 	if _, infoErr := a.GetInfo(ctx); infoErr != nil {
@@ -83,14 +81,4 @@ func withDigestRefresh[T any](
 		return zero, err
 	}
 	return call()
-}
-
-func refreshOnDigestMismatch[T any](
-	a *grpcClient, ctx context.Context, call func() (T, error),
-) (T, error) {
-	res, err := call()
-	if IsDigestMismatch(err) {
-		_, _ = a.GetInfo(ctx)
-	}
-	return res, err
 }

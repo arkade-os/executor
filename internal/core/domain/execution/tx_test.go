@@ -192,17 +192,11 @@ func TestCheckTxRefusesTxNotSpendingExactlyTheWatchedCoins(t *testing.T) {
 	)
 }
 
-// claim is a VHTLC claim watch with a coin funded by a real transaction.
 type claim struct {
-	inst                              *template.Instance
-	inputs                            []delegation.Input
-	coin                              delegation.Coin
-	source                            *wire.MsgTx
-	txs                               map[string]*wire.MsgTx
-	unroll                            []byte
-	receiver                          string
-	senderProgram                     []byte
-	operator, emulator, batchCosigner *btcec.PrivateKey
+	funded
+	unroll        []byte
+	receiver      string
+	senderProgram []byte
 }
 
 func newClaim(t *testing.T) claim {
@@ -257,42 +251,18 @@ func newVHTLC(t *testing.T, doc []byte) claim {
 	})
 	require.NoError(t, err)
 
-	source := wire.NewMsgTx(3)
-	source.AddTxIn(&wire.TxIn{PreviousOutPoint: wire.OutPoint{Index: 1}})
-	source.AddTxOut(wire.NewTxOut(10_000, inst.PkScript(0)))
-	pkScript := hex.EncodeToString(inst.PkScript(0))
 	unroll, err := (&script.CSVMultisigClosure{
 		MultisigClosure: script.MultisigClosure{PubKeys: []*btcec.PublicKey{operator.PubKey()}},
 		Locktime:        arklib.RelativeLocktime{Type: arklib.LocktimeTypeBlock, Value: 144},
 	}).Script()
 	require.NoError(t, err)
+	f := fund(inst, 10_000, false)
+	f.inputs[0].Name = "htlc"
+	f.coin.ExpiresAt, f.coin.CreatedAt = now.Add(time.Hour), now
+	f.operator, f.emulator, f.batchCosigner = operator, emulator, batchCosigner
 	return claim{
-		inst: inst,
-		inputs: []delegation.Input{
-			{Name: "htlc", Script: pkScript, Tapscripts: inst.Tapscripts(0)},
-		},
-		coin: delegation.Coin{
-			Outpoint: source.TxHash().
-				String() +
-				":0",
-			DelegationID: 1,
-			Script:       pkScript,
-			Amount:       10_000,
-			ExpiresAt:    now.Add(time.Hour),
-			CreatedAt:    now,
-			Due:          now,
-			Status:       delegation.Present,
-		},
-		source: source,
-		txs:    map[string]*wire.MsgTx{source.TxHash().String(): source},
-		unroll: unroll,
-		receiver: hex.EncodeToString(
-			program,
-		),
+		funded: f, unroll: unroll, receiver: hex.EncodeToString(program),
 		senderProgram: senderProgram,
-		operator:      operator,
-		emulator:      emulator,
-		batchCosigner: batchCosigner,
 	}
 }
 

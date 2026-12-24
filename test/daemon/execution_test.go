@@ -115,7 +115,7 @@ func TestStartupServesStoredCoinsThenReconciles(t *testing.T) {
 	}, 5*time.Second, 50*time.Millisecond)
 	require.Equal(t, []int{1000, 1}, d.Arkd.vtxosChunks())
 	require.Equal(t, []int64{0, 0}, d.Arkd.vtxosAfter(), "the first reconcile lists every vtxo")
-	require.Equal(t, []int{1000, 1}, d.Arkd.subscriptionSizes())
+	require.Equal(t, []int{1000, 1}, d.Arkd.SubscriptionSizes())
 	require.Equal(t, 2, d.Arkd.Subscriptions())
 
 	asked := time.Now()

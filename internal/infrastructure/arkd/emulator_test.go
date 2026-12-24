@@ -66,7 +66,7 @@ func TestSubmitTx(t *testing.T) {
 	for _, f := range fixtures {
 		t.Run(f.name, func(t *testing.T) {
 			ark := &cosigner{signedTx: f.signedTx, signedCheckpoints: []string{f.signedCheckpoint}}
-			_, _, err := NewEmulator(ark).SubmitTx(
+			err := NewEmulator(ark).SubmitTx(
 				t.Context(), encode(t, arkTx), []string{encode(t, checkpoint)},
 			)
 			if f.refused == "" {

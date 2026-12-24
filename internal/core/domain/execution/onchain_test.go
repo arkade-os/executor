@@ -21,117 +21,6 @@ import (
 
 const onchainAmount = 10_000
 
-type onchain struct {
-	inst     *template.Instance
-	inputs   []delegation.Input
-	coin     delegation.Coin
-	source   *wire.MsgTx
-	txs      map[string]*wire.MsgTx
-	emulator *btcec.PrivateKey
-}
-
-func newOnchain(t *testing.T) onchain {
-	t.Helper()
-	return newOnchainFrom(t, "onchain_arkade.json", nil)
-}
-
-func newOnchainFrom(t *testing.T, file string, vars map[string][]byte) onchain {
-	t.Helper()
-	doc, err := os.ReadFile("testdata/" + file)
-	require.NoError(t, err)
-	tmpl, err := template.Parse(doc, nil)
-	require.NoError(t, err)
-	var keys [3]*btcec.PrivateKey
-	for i := range keys {
-		keys[i], _ = btcec.PrivKeyFromBytes(bytes.Repeat([]byte{byte(i + 1)}, 32))
-	}
-	inst, err := tmpl.Instantiate(template.Context{Keys: template.Keys{
-		Operator: keys[0].PubKey(), Emulator: keys[1].PubKey(), BatchCosigner: keys[2].PubKey(),
-	}, Variables: vars})
-	require.NoError(t, err)
-	source := wire.NewMsgTx(3)
-	source.AddTxIn(&wire.TxIn{PreviousOutPoint: wire.OutPoint{Index: 1}})
-	source.AddTxOut(wire.NewTxOut(onchainAmount, inst.PkScript(0)))
-	pkScript := hex.EncodeToString(inst.PkScript(0))
-	return onchain{
-		inst:   inst,
-		inputs: []delegation.Input{{Script: pkScript, Tapscripts: inst.Tapscripts(0)}},
-		coin: delegation.Coin{
-			Outpoint: source.TxHash().String() + ":0", DelegationID: 1, Script: pkScript,
-			Amount: onchainAmount, Onchain: true, Status: delegation.Present,
-		},
-		source:   source,
-		txs:      map[string]*wire.MsgTx{source.TxHash().String(): source},
-		emulator: keys[1],
-	}
-}
-
-func newOnchainPair(t *testing.T) (
-	*template.Instance, []delegation.Input, []delegation.Coin, map[string]*wire.MsgTx,
-) {
-	t.Helper()
-	doc, err := os.ReadFile("testdata/onchain_two.json")
-	require.NoError(t, err)
-	tmpl, err := template.Parse(doc, nil)
-	require.NoError(t, err)
-	var keys [3]*btcec.PrivateKey
-	for i := range keys {
-		keys[i], _ = btcec.PrivKeyFromBytes(bytes.Repeat([]byte{byte(i + 1)}, 32))
-	}
-	inst, err := tmpl.Instantiate(template.Context{Keys: template.Keys{
-		Operator: keys[0].PubKey(), Emulator: keys[1].PubKey(), BatchCosigner: keys[2].PubKey(),
-	}})
-	require.NoError(t, err)
-	require.NotEqual(t, inst.PkScript(0), inst.PkScript(1))
-	inputs := make([]delegation.Input, 2)
-	coins := make([]delegation.Coin, 2)
-	txs := map[string]*wire.MsgTx{}
-	for i, amount := range []int64{onchainAmount, onchainAmount * 2} {
-		source := wire.NewMsgTx(3)
-		source.AddTxIn(&wire.TxIn{PreviousOutPoint: wire.OutPoint{Index: uint32(i + 1)}})
-		source.AddTxOut(wire.NewTxOut(amount, inst.PkScript(i)))
-		script := hex.EncodeToString(inst.PkScript(i))
-		inputs[i] = delegation.Input{Script: script, Tapscripts: inst.Tapscripts(i), Onchain: true}
-		coins[i] = delegation.Coin{
-			Outpoint: source.TxHash().String() + ":0", DelegationID: 1, Input: i, Script: script,
-			Amount: uint64(amount), Onchain: true, Status: delegation.Present,
-		}
-		txs[source.TxHash().String()] = source
-	}
-	return inst, inputs, coins, txs
-}
-
-func (o onchain) build(t *testing.T, fee template.Fee) (*psbt.Packet, error) {
-	t.Helper()
-	return BuildOnchain(o.inst, o.inputs, []delegation.Coin{o.coin}, o.txs, fee)
-}
-
-// sign signs input 0 as the emulator does: with its key tweaked by the arkade script.
-func (o onchain) sign(t *testing.T, ptx *psbt.Packet) {
-	t.Helper()
-	packet, err := arkade.FindEmulatorPacket(ptx.UnsignedTx)
-	require.NoError(t, err)
-	key := arkade.ComputeArkadeScriptPrivateKey(
-		o.emulator,
-		arkade.ArkadeScriptHash(packet[0].Script),
-	)
-	in := &ptx.Inputs[0]
-	leaf := txscript.NewBaseTapLeaf(in.TaprootLeafScript[0].Script)
-	fetcher := txscript.NewCannedPrevOutputFetcher(in.WitnessUtxo.PkScript, in.WitnessUtxo.Value)
-	sighash, err := txscript.CalcTapscriptSignaturehash(
-		txscript.NewTxSigHashes(ptx.UnsignedTx, fetcher), txscript.SigHashDefault, ptx.UnsignedTx,
-		0, fetcher, leaf,
-	)
-	require.NoError(t, err)
-	sig, err := schnorr.Sign(key, sighash)
-	require.NoError(t, err)
-	hash := leaf.TapHash()
-	in.TaprootScriptSpendSig = append(in.TaprootScriptSpendSig, &psbt.TaprootScriptSpendSig{
-		XOnlyPubKey: schnorr.SerializePubKey(key.PubKey()), LeafHash: hash[:],
-		Signature: sig.Serialize(), SigHash: txscript.SigHashDefault,
-	})
-}
-
 func TestBuildOnchainSetsThePrevoutAndPaysTheEstimatedFee(t *testing.T) {
 	o := newOnchain(t)
 	var vsize int
@@ -233,6 +122,94 @@ func TestBuildOnchainTakesTheFeeFromTheNamedInput(t *testing.T) {
 
 	ptx.UnsignedTx.TxOut[0].Value += int64(fee) + 1
 	require.ErrorContains(t, checkTx(ptx, coins, inputs), "exceed")
+}
+
+func newOnchain(t *testing.T) funded {
+	t.Helper()
+	return newOnchainFrom(t, "onchain_arkade.json", nil)
+}
+
+func newOnchainFrom(t *testing.T, file string, vars map[string][]byte) funded {
+	t.Helper()
+	doc, err := os.ReadFile("testdata/" + file)
+	require.NoError(t, err)
+	tmpl, err := template.Parse(doc, nil)
+	require.NoError(t, err)
+	var keys [3]*btcec.PrivateKey
+	for i := range keys {
+		keys[i], _ = btcec.PrivKeyFromBytes(bytes.Repeat([]byte{byte(i + 1)}, 32))
+	}
+	inst, err := tmpl.Instantiate(template.Context{Keys: template.Keys{
+		Operator: keys[0].PubKey(), Emulator: keys[1].PubKey(), BatchCosigner: keys[2].PubKey(),
+	}, Variables: vars})
+	require.NoError(t, err)
+	f := fund(inst, onchainAmount, true)
+	f.operator, f.emulator, f.batchCosigner = keys[0], keys[1], keys[2]
+	return f
+}
+
+func newOnchainPair(t *testing.T) (
+	*template.Instance, []delegation.Input, []delegation.Coin, map[string]*wire.MsgTx,
+) {
+	t.Helper()
+	doc, err := os.ReadFile("testdata/onchain_two.json")
+	require.NoError(t, err)
+	tmpl, err := template.Parse(doc, nil)
+	require.NoError(t, err)
+	var keys [3]*btcec.PrivateKey
+	for i := range keys {
+		keys[i], _ = btcec.PrivKeyFromBytes(bytes.Repeat([]byte{byte(i + 1)}, 32))
+	}
+	inst, err := tmpl.Instantiate(template.Context{Keys: template.Keys{
+		Operator: keys[0].PubKey(), Emulator: keys[1].PubKey(), BatchCosigner: keys[2].PubKey(),
+	}})
+	require.NoError(t, err)
+	require.NotEqual(t, inst.PkScript(0), inst.PkScript(1))
+	inputs := make([]delegation.Input, 2)
+	coins := make([]delegation.Coin, 2)
+	txs := map[string]*wire.MsgTx{}
+	for i, amount := range []int64{onchainAmount, onchainAmount * 2} {
+		source := wire.NewMsgTx(3)
+		source.AddTxIn(&wire.TxIn{PreviousOutPoint: wire.OutPoint{Index: uint32(i + 1)}})
+		source.AddTxOut(wire.NewTxOut(amount, inst.PkScript(i)))
+		script := hex.EncodeToString(inst.PkScript(i))
+		inputs[i] = delegation.Input{Script: script, Tapscripts: inst.Tapscripts(i), Onchain: true}
+		coins[i] = delegation.Coin{
+			Outpoint: source.TxHash().String() + ":0", DelegationID: 1, Input: i, Script: script,
+			Amount: uint64(amount), Onchain: true, Status: delegation.Present,
+		}
+		txs[source.TxHash().String()] = source
+	}
+	return inst, inputs, coins, txs
+}
+
+func (f funded) build(t *testing.T, fee template.Fee) (*psbt.Packet, error) {
+	t.Helper()
+	return BuildOnchain(f.inst, f.inputs, []delegation.Coin{f.coin}, f.txs, fee)
+}
+
+func (f funded) sign(t *testing.T, ptx *psbt.Packet) {
+	t.Helper()
+	packet, err := arkade.FindEmulatorPacket(ptx.UnsignedTx)
+	require.NoError(t, err)
+	key := arkade.ComputeArkadeScriptPrivateKey(
+		f.emulator, arkade.ArkadeScriptHash(packet[0].Script),
+	)
+	in := &ptx.Inputs[0]
+	leaf := txscript.NewBaseTapLeaf(in.TaprootLeafScript[0].Script)
+	fetcher := txscript.NewCannedPrevOutputFetcher(in.WitnessUtxo.PkScript, in.WitnessUtxo.Value)
+	sighash, err := txscript.CalcTapscriptSignaturehash(
+		txscript.NewTxSigHashes(ptx.UnsignedTx, fetcher), txscript.SigHashDefault, ptx.UnsignedTx,
+		0, fetcher, leaf,
+	)
+	require.NoError(t, err)
+	sig, err := schnorr.Sign(key, sighash)
+	require.NoError(t, err)
+	hash := leaf.TapHash()
+	in.TaprootScriptSpendSig = append(in.TaprootScriptSpendSig, &psbt.TaprootScriptSpendSig{
+		XOnlyPubKey: schnorr.SerializePubKey(key.PubKey()), LeafHash: hash[:],
+		Signature: sig.Serialize(), SigHash: txscript.SigHashDefault,
+	})
 }
 
 func finalize(t *testing.T, signed *psbt.Packet) *wire.MsgTx {

@@ -122,12 +122,8 @@ func TestAttemptNeedsItsDelegation(t *testing.T) {
 
 func testAttempts(t *testing.T) (*AttemptRepository, int64) {
 	t.Helper()
-	db := testDB(t)
-	tpl := testTemplate("t")
-	require.NoError(t, db.Templates().AddOrUpdate(t.Context(), &tpl))
-	d := testDelegation("a")
-	require.NoError(t, db.Delegations().AddOrUpdate(t.Context(), &d))
-	return db.Attempts(), d.ID
+	db, id := seededDB(t)
+	return db.Attempts(), id
 }
 
 func attemptIDs(list []delegation.Attempt) []int64 {

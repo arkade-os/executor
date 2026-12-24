@@ -1,11 +1,7 @@
 package postgres
 
 import (
-	"context"
-	"database/sql"
-	"os"
 	"testing"
-	"time"
 
 	"github.com/arkade-os/executor/internal/core/domain/registry"
 	"github.com/stretchr/testify/require"
@@ -64,31 +60,6 @@ func TestArtifactGetNotFound(t *testing.T) {
 	require.ErrorIs(t, err, registry.ErrArtifactNotFound)
 }
 
-func TestOpenErrors(t *testing.T) {
-	_, err := Open(
-		t.Context(),
-		"postgres://nobody@127.0.0.1:1/none?sslmode=disable&connect_timeout=1",
-	)
-	require.Error(t, err)
-}
-
-func testDB(t *testing.T) *DB {
-	t.Helper()
-	dsn := testDSN()
-	raw, err := sql.Open("postgres", dsn)
-	require.NoError(t, err)
-	_, err = raw.ExecContext(t.Context(), "DROP SCHEMA public CASCADE; CREATE SCHEMA public")
-	require.NoError(t, err)
-	require.NoError(t, raw.Close())
-
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	db, err := Open(ctx, dsn)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = db.Close() })
-	return db
-}
-
 func count(t *testing.T, repo *ArtifactRepository) int {
 	t.Helper()
 	var n int
@@ -96,11 +67,4 @@ func count(t *testing.T, repo *ArtifactRepository) int {
 		t, repo.db.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM artifacts").Scan(&n),
 	)
 	return n
-}
-
-func testDSN() string {
-	if dsn := os.Getenv("EXECUTOR_DATABASE_URL"); dsn != "" {
-		return dsn
-	}
-	return "postgres://postgres@localhost:5432/executor?sslmode=disable"
 }

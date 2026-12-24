@@ -71,14 +71,10 @@ func parseByteTemplate(s string) (byteTemplate, error) {
 			if end < 0 {
 				return nil, bad("unclosed expression at %d", i)
 			}
-			body := s[i+2 : i+end]
-			if body == "" || strings.ContainsAny(body, "$(") ||
-				strings.HasPrefix(
-					body, " ",
-				) || strings.HasSuffix(body, " ") || strings.Contains(body, "  ") {
+			toks, ok := expressionTokens(s[i+2 : i+end])
+			if !ok {
 				return nil, bad("bad expression at %d", i)
 			}
-			toks := strings.Split(body, " ")
 			for _, t := range toks {
 				if strings.HasPrefix(t, "<") &&
 					(!strings.HasSuffix(t, ">") || !schema.Name.MatchString(tokenName(t))) {
@@ -107,6 +103,14 @@ func parseByteTemplate(s string) (byteTemplate, error) {
 
 func hasProgram(b byteTemplate) bool {
 	return slices.ContainsFunc(b, func(p piece) bool { return p.program != "" })
+}
+
+func expressionTokens(body string) ([]string, bool) {
+	if body == "" || strings.ContainsAny(body, "$()") || strings.HasPrefix(body, " ") ||
+		strings.HasSuffix(body, " ") || strings.Contains(body, "  ") {
+		return nil, false
+	}
+	return strings.Split(body, " "), true
 }
 
 func tokenName(t string) string { return strings.TrimPrefix(t[1:len(t)-1], "!") }

@@ -11,35 +11,21 @@ import (
 	"time"
 
 	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
-	"github.com/arkade-os/arkd/pkg/ark-lib/extension"
-	"github.com/arkade-os/arkd/pkg/ark-lib/script"
 	"github.com/arkade-os/arkd/pkg/ark-lib/tree"
-	"github.com/arkade-os/arkd/pkg/ark-lib/txutils"
 	delegationapp "github.com/arkade-os/executor/internal/core/application/delegation"
 	"github.com/arkade-os/executor/internal/core/domain/delegation"
 	"github.com/arkade-os/executor/internal/core/domain/execution"
 	"github.com/arkade-os/executor/internal/core/ports"
 	"github.com/arkade-os/executor/pkg/template"
-	"github.com/btcsuite/btcd/btcec/v2"
-	"github.com/btcsuite/btcd/btcec/v2/schnorr"
 	"github.com/btcsuite/btcd/psbt/v2"
-	"github.com/btcsuite/btcd/txscript/v2"
-	"github.com/btcsuite/btcd/wire/v2"
 	log "github.com/sirupsen/logrus"
 	"golang.org/x/sync/errgroup"
 )
-
-const blockInterval = 10 * time.Minute
 
 type registration struct {
 	attempt delegation.Attempt
 	intent  *execution.Intent
 	dead    atomic.Bool
-}
-
-type delivery struct {
-	out    *wire.TxOut
-	assets map[string]uint64
 }
 
 type current struct {
@@ -63,6 +49,15 @@ type batchWorker struct {
 	idle       chan struct{}
 	closing    bool
 	lostAtNano atomic.Int64
+}
+
+func newBatchWorker(s *Service) *batchWorker {
+	return &batchWorker{
+		s: s, commands: make(chan []execution.Entry, 256), built: make(chan *registration, 256),
+		intents: map[string]*registration{},
+		quiet:   make(chan chan struct{}),
+		exited:  make(chan struct{}),
+	}
 }
 
 func (r *registration) proofTxid() string {
@@ -99,7 +94,7 @@ func (b *batchWorker) run(events <-chan ports.BatchEvent, stop func()) {
 			return
 		case idle := <-b.quiet:
 			b.closing, b.idle = true, idle
-			b.settled()
+			b.signalIdle()
 		case entries := <-b.commands:
 			if b.closing {
 				continue
@@ -141,7 +136,7 @@ func (b *batchWorker) quiesce(d time.Duration) {
 	}
 }
 
-func (b *batchWorker) settled() {
+func (b *batchWorker) signalIdle() {
 	if b.inFlight == nil && b.idle != nil {
 		close(b.idle)
 		b.idle = nil
@@ -171,34 +166,33 @@ func (b *batchWorker) build(e execution.Entry) {
 		s.send(skipped{coins: outpoints, delegation: e.DelegationID})
 		return
 	}
-	fail := func(err error) { s.send(attemptFailed{attempt: a, err: err, retryIn: s.session.Duration}) }
 	if inst.Disabled {
 		s.send(skipped{coins: outpoints, delegation: e.DelegationID})
 		return
 	}
 	in, err := b.intentOf(ctx, inst, e)
 	if err != nil {
-		fail(err)
+		b.fail(a, err)
 		return
 	}
 	proof, err := psbt.NewFromRawBytes(strings.NewReader(in.Proof), true)
 	if err != nil {
-		fail(fmt.Errorf("intent proof: %w", err))
+		b.fail(a, fmt.Errorf("intent proof: %w", err))
 		return
 	}
 	proofTxid := proof.UnsignedTx.TxHash().String()
 	var raw bytes.Buffer
 	if err := in.Tx.Serialize(&raw); err != nil {
-		fail(err)
+		b.fail(a, err)
 		return
 	}
 	if err := a.Submit(delegation.Tx{Raw: raw.Bytes(), Txid: proofTxid}); err != nil {
-		fail(err)
+		b.fail(a, err)
 		return
 	}
 	if err := s.attempts.AddOrUpdate(ctx, &a); err != nil {
 		log.WithError(err).WithField("delegation", e.DelegationID).Error("record attempt")
-		fail(err)
+		b.fail(a, err)
 		return
 	}
 	h := &registration{attempt: a, intent: in}
@@ -210,7 +204,7 @@ func (b *batchWorker) build(e execution.Entry) {
 	s.send(attemptUpdate{attempt: a})
 	if err := s.ark.RegisterIntent(ctx, in.Proof, in.Message); err != nil {
 		h.dead.Store(true)
-		fail(fmt.Errorf("arkd: %w", refusal(ctx, err)))
+		b.fail(a, fmt.Errorf("arkd: %w", refusal(ctx, err)))
 		return
 	}
 	log.WithFields(log.Fields{"delegation": e.DelegationID, "intent": proofTxid}).
@@ -241,6 +235,29 @@ func (b *batchWorker) intentOf(
 		return nil, err
 	}
 	return in, nil
+}
+
+func (s *Service) swept(ctx context.Context, coins []delegation.Coin) ([]bool, error) {
+	var scripts []string
+	for _, c := range coins {
+		if !c.Onchain && !slices.Contains(scripts, c.Script) {
+			scripts = append(scripts, c.Script)
+		}
+	}
+	swept := make([]bool, len(coins))
+	if len(scripts) == 0 {
+		return swept, nil
+	}
+	vtxos, err := s.indexer.Vtxos(ctx, scripts, time.Time{})
+	if err != nil {
+		return nil, fmt.Errorf("vtxos: %w", err)
+	}
+	for i, c := range coins {
+		swept[i] = slices.ContainsFunc(
+			vtxos, func(v ports.Output) bool { return v.Outpoint == c.Outpoint && v.Swept },
+		)
+	}
+	return swept, nil
 }
 
 func (b *batchWorker) handle(ev ports.BatchEvent) {
@@ -291,7 +308,7 @@ func (b *batchWorker) started(ev ports.BatchStarted) {
 		err := fmt.Errorf("batch expiry %s is below the minimum %s", expiry, floor)
 		log.WithError(err).WithField("batch", ev.ID).Warn("batch refused")
 		for _, h := range ours {
-			b.s.send(attemptFailed{attempt: h.attempt, err: err, retryIn: b.s.session.Duration})
+			b.fail(h.attempt, err)
 		}
 		return
 	}
@@ -313,12 +330,7 @@ func (b *batchWorker) started(ev ports.BatchStarted) {
 	var taken []int64
 	for i, h := range ours {
 		if errs[i] != nil {
-			b.s.send(
-				attemptFailed{
-					attempt: h.attempt, err: fmt.Errorf("confirm intent: %w", errs[i]),
-					retryIn: b.s.session.Duration,
-				},
-			)
+			b.fail(h.attempt, fmt.Errorf("confirm intent: %w", errs[i]))
 			continue
 		}
 		r.intents = append(r.intents, h)
@@ -366,7 +378,9 @@ func (b *batchWorker) signing(ev ports.TreeSigningStarted) {
 	if r.session != nil || !slices.Contains(ev.CosignersPubkeys, b.s.batchCosigner) {
 		return
 	}
-	if err := b.checkTree(r, commitment, ev.VtxoTree, info.ForfeitPubkey); err != nil {
+	if err := r.checkTree(
+		commitment, ev.VtxoTree, info.ForfeitPubkey, b.s.batchCosignerKey.PubKey(),
+	); err != nil {
 		b.abort(err)
 		return
 	}
@@ -404,82 +418,6 @@ func (b *batchWorker) signatures(ev ports.TreeNoncesAggregated) {
 	}
 }
 
-func (b *batchWorker) checkTree(
-	r *current, commitment *psbt.Packet, vtxoTree *tree.TxTree, forfeit *btcec.PublicKey,
-) error {
-	if vtxoTree == nil {
-		return errors.New("batch has no vtxo tree")
-	}
-	if err := tree.ValidateVtxoTree(
-		vtxoTree, commitment, forfeit, r.expiry,
-	); err != nil {
-		return fmt.Errorf("vtxo tree: %w", err)
-	}
-	var wanted []delivery
-	for _, h := range r.intents {
-		outputs, err := deliveriesOf(h.intent.Tx.UnsignedTx)
-		if err != nil {
-			return fmt.Errorf("intent %s: %w", h.proofTxid(), err)
-		}
-		wanted = append(wanted, outputs[:len(h.intent.Outputs)]...)
-	}
-	delivered, err := cosignedLeaves(
-		vtxoTree, schnorr.SerializePubKey(b.s.batchCosignerKey.PubKey()),
-	)
-	if err != nil {
-		return fmt.Errorf("vtxo tree: %w", err)
-	}
-	if !delivers(delivered, wanted) {
-		return errors.New("vtxo tree does not deliver the outputs under the batch cosigner key")
-	}
-	return r.checkOnchain(commitment)
-}
-
-func (r *current) checkOnchain(commitment *psbt.Packet) error {
-	var onchain []delivery
-	for _, h := range r.intents {
-		for _, out := range h.intent.Onchain {
-			onchain = append(onchain, delivery{out: out})
-		}
-	}
-	paid := make([]delivery, len(commitment.UnsignedTx.TxOut))
-	for i, out := range commitment.UnsignedTx.TxOut {
-		paid[i] = delivery{out: out}
-	}
-	if !delivers(paid, onchain) {
-		return errors.New("commitment tx does not pay the registered onchain outputs")
-	}
-	return nil
-}
-
-func (r *current) onchainOnly() bool {
-	inTree := func(h *registration) bool { return len(h.intent.Outputs) > 0 }
-	return !slices.ContainsFunc(r.intents, inTree)
-}
-
-func (r *current) checkFinalization(ev ports.BatchFinalization) error {
-	commitment, err := psbt.NewFromRawBytes(strings.NewReader(ev.CommitmentTx), true)
-	if err != nil || commitment.UnsignedTx == nil {
-		return errors.New("finalization has no commitment tx")
-	}
-	txid := commitment.UnsignedTx.TxHash()
-	if r.commitment == "" {
-		if err := r.checkOnchain(commitment); err != nil {
-			return err
-		}
-	} else if txid.String() != r.commitment {
-		return errors.New("finalization commitment tx differs from the one signed")
-	}
-	if ev.ConnectorTree != nil {
-		root := ev.ConnectorTree.Root
-		if root == nil || len(root.UnsignedTx.TxIn) == 0 ||
-			root.UnsignedTx.TxIn[0].PreviousOutPoint.Hash != txid {
-			return errors.New("connector tree is not rooted in the commitment tx")
-		}
-	}
-	return nil
-}
-
 func (b *batchWorker) finalization(ev ports.BatchFinalization) {
 	r := b.inFlight
 	if r == nil || r.id != ev.ID || r.session == nil && !r.onchainOnly() {
@@ -514,7 +452,7 @@ func (b *batchWorker) finalization(ev ports.BatchFinalization) {
 }
 
 func (b *batchWorker) forfeit(h *registration, forfeits []string, commitmentTx string) error {
-	commitment, err := boardingCommitment(h.intent, commitmentTx)
+	commitment, err := h.intent.BoardingCommitment(commitmentTx)
 	if err != nil {
 		return err
 	}
@@ -533,12 +471,12 @@ func (b *batchWorker) finalized(ev ports.BatchFinalized) {
 		return
 	}
 	b.inFlight = nil
-	defer b.settled()
+	defer b.signalIdle()
 	b.unfollow(r)
 	for _, h := range r.intents {
 		h.attempt.AddTx(delegation.Tx{Txid: ev.CommitmentTxid, Onchain: true, Spends: true})
 		if err := b.s.attempts.AddOrUpdate(b.s.ctx, &h.attempt); err != nil {
-			b.s.send(attemptFailed{attempt: h.attempt, err: err, retryIn: b.s.session.Duration})
+			b.fail(h.attempt, err)
 			continue
 		}
 		b.s.send(attemptDone{attempt: h.attempt})
@@ -551,7 +489,7 @@ func (b *batchWorker) lose() {
 	b.lostAtNano.Store(time.Now().UnixNano())
 	r := b.inFlight
 	b.inFlight = nil
-	defer b.settled()
+	defer b.signalIdle()
 	if r == nil {
 		return
 	}
@@ -564,7 +502,7 @@ func (b *batchWorker) lose() {
 func (b *batchWorker) abort(err error, blamed ...string) {
 	r := b.inFlight
 	b.inFlight = nil
-	defer b.settled()
+	defer b.signalIdle()
 	if r == nil || b.s.ctx.Err() != nil {
 		return
 	}
@@ -590,50 +528,12 @@ func (b *batchWorker) expire(now time.Time) {
 			continue
 		}
 		delete(b.intents, id)
-		b.s.send(
-			attemptFailed{attempt: h.attempt, err: errNotSelected, retryIn: b.s.session.Duration},
-		)
+		b.fail(h.attempt, errNotSelected)
 	}
 }
 
-func (s *Service) enqueue(ev intentReady) {
-	e := execution.NewEntry(ev.coins, s.limits.Reserve)
-	if ev.urgent {
-		e.Deadline = e.Due
-	}
-	if _, ok := s.entries[e.DelegationID]; !ok {
-		s.entries[e.DelegationID] = e
-		log.WithFields(log.Fields{"delegation": e.DelegationID, "deadline": e.Deadline}).
-			Debug("queued")
-	}
-}
-
-func (s *Service) dequeue(delegationID int64) {
-	delete(s.entries, delegationID)
-}
-
-func (s *Service) withdraw(delegationID int64, outpoints ...string) {
-	e, ok := s.entries[delegationID]
-	if !ok || e.Reserved {
-		return
-	}
-	if len(outpoints) > 0 &&
-		!slices.ContainsFunc(
-			e.Outpoints(), func(op string) bool { return slices.Contains(outpoints, op) },
-		) {
-		return
-	}
-	delete(s.entries, delegationID)
-	s.release(e.Outpoints(), time.Time{})
-}
-
-func newBatchWorker(s *Service) *batchWorker {
-	return &batchWorker{
-		s: s, commands: make(chan []execution.Entry, 256), built: make(chan *registration, 256),
-		intents: map[string]*registration{},
-		quiet:   make(chan chan struct{}),
-		exited:  make(chan struct{}),
-	}
+func (b *batchWorker) fail(a delegation.Attempt, err error) {
+	b.s.send(attemptFailed{attempt: a, err: err, retryIn: b.s.session.Duration})
 }
 
 func topicsOf(batchCosigner string, intents []*registration) []string {
@@ -643,100 +543,4 @@ func topicsOf(batchCosigner string, intents []*registration) []string {
 	}
 	slices.Sort(topics)
 	return slices.Compact(topics)
-}
-
-func lifetimeOf(expiry arklib.RelativeLocktime) time.Duration {
-	if expiry.Type == arklib.LocktimeTypeBlock {
-		return time.Duration(expiry.Value) * blockInterval
-	}
-	return time.Duration(expiry.Value) * time.Second
-}
-
-func delivers(delivered, wanted []delivery) bool {
-	left := slices.Clone(delivered)
-	wanted = slices.Clone(wanted)
-	slices.SortStableFunc(wanted, func(a, b delivery) int { return len(b.assets) - len(a.assets) })
-	for _, w := range wanted {
-		i := slices.IndexFunc(left, func(d delivery) bool {
-			if d.out.Value != w.out.Value || !bytes.Equal(d.out.PkScript, w.out.PkScript) {
-				return false
-			}
-			for id, amount := range w.assets {
-				if d.assets[id] != amount {
-					return false
-				}
-			}
-			return true
-		})
-		if i < 0 {
-			return false
-		}
-		left = slices.Delete(left, i, i+1)
-	}
-	return true
-}
-
-func deliveriesOf(tx *wire.MsgTx) ([]delivery, error) {
-	out := make([]delivery, len(tx.TxOut))
-	for i, txOut := range tx.TxOut {
-		out[i] = delivery{out: txOut}
-	}
-	ext, err := extension.NewExtensionFromTx(tx)
-	if errors.Is(err, extension.ErrExtensionNotFound) {
-		return out, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("extension of %s: %w", tx.TxHash(), err)
-	}
-	for _, group := range ext.GetAssetPacket() {
-		if group.IsIssuance() {
-			continue
-		}
-		for _, o := range group.Outputs {
-			if int(o.Vout) >= len(out) {
-				continue
-			}
-			if out[o.Vout].assets == nil {
-				out[o.Vout].assets = map[string]uint64{}
-			}
-			out[o.Vout].assets[group.AssetId.String()] += o.Amount
-		}
-	}
-	return out, nil
-}
-
-func cosignedLeaves(node *tree.TxTree, key []byte) ([]delivery, error) {
-	cosigners, err := txutils.ParseCosignerKeysFromArkPsbt(node.Root, 0)
-	if err != nil {
-		return nil, err
-	}
-	if !slices.ContainsFunc(cosigners, func(k *btcec.PublicKey) bool {
-		return bytes.Equal(schnorr.SerializePubKey(k), key)
-	}) {
-		return nil, nil
-	}
-	if len(node.Children) == 0 {
-		return deliveriesOf(node.Root.UnsignedTx)
-	}
-	var out []delivery
-	for _, child := range node.Children {
-		leaves, err := cosignedLeaves(child, key)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, leaves...)
-	}
-	return out, nil
-}
-
-func sweepTapTreeRoot(forfeitKey *btcec.PublicKey, expiry arklib.RelativeLocktime) ([]byte, error) {
-	sweep, err := (&script.CSVMultisigClosure{
-		MultisigClosure: script.MultisigClosure{PubKeys: []*btcec.PublicKey{forfeitKey}},
-		Locktime:        expiry,
-	}).Script()
-	if err != nil {
-		return nil, err
-	}
-	root := txscript.AssembleTaprootScriptTree(txscript.NewBaseTapLeaf(sweep)).RootNode.TapHash()
-	return root.CloneBytes(), nil
 }

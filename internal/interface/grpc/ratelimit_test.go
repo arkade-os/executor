@@ -3,10 +3,34 @@ package grpc
 import (
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestAllow(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	for _, tc := range []struct {
+		name   string
+		others int
+	}{
+		{name: "a client alone"},
+		{name: "a client whose arrival purges the idle ones", others: 1023},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newRateLimiter(1)
+			for i := range tc.others {
+				require.True(t, l.allow(strconv.Itoa(i), now))
+			}
+			for range l.burst {
+				require.True(t, l.allow("new", now))
+			}
+			require.False(t, l.allow("new", now))
+		})
+	}
+}
 
 func TestRateLimiterRefusesAClientOverItsRate(t *testing.T) {
 	limited := newRateLimiter(

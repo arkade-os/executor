@@ -101,19 +101,6 @@ func TestTemplateGetNotFound(t *testing.T) {
 	require.ErrorIs(t, err, registry.ErrTemplateNotFound)
 }
 
-func testTemplate(id string) registry.Template {
-	return registry.Template{
-		ID:          id,
-		Document:    []byte("doc " + id),
-		ArtifactIDs: []string{"x"},
-		Params: []registry.Param{
-			{Name: "owner", Type: "pubkey"},
-		},
-		Type:   "proof",
-		Status: registry.TemplateStatusActive,
-	}
-}
-
 func templateCount(t *testing.T, repo *TemplateRepository) int {
 	t.Helper()
 	var n int

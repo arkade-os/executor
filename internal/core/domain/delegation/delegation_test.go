@@ -495,7 +495,7 @@ func signedByArkd(t *testing.T, name string) []byte {
 func builtOn(t *testing.T, p DelegationParams, doc []byte, keys template.Keys) *Delegation {
 	t.Helper()
 	p.Template = parseDoc(t, doc)
-	d, err := p.build(0, keys)
+	d, err := p.build(keys)
 	require.NoError(t, err)
 	return d
 }

@@ -25,20 +25,15 @@ func NewEmulator(ark ports.Signer) *Emulator {
 
 // SubmitTx submits and finalizes: arkd's signatures are the only ones the checkpoints need, and
 // nothing is finalized unless they are valid over the transactions submitted.
-func (e *Emulator) SubmitTx(
-	ctx context.Context, tx string, checkpoints []string,
-) (string, []string, error) {
+func (e *Emulator) SubmitTx(ctx context.Context, tx string, checkpoints []string) error {
 	txid, signedTx, signedCheckpoints, err := e.ark.SubmitTx(ctx, tx, checkpoints)
 	if err != nil {
-		return "", nil, err
+		return err
 	}
 	if err := verifySigned(tx, checkpoints, signedTx, signedCheckpoints); err != nil {
-		return "", nil, fmt.Errorf("arkd signatures: %w", err)
+		return fmt.Errorf("arkd signatures: %w", err)
 	}
-	if err := e.ark.FinalizeTx(ctx, txid, signedCheckpoints); err != nil {
-		return "", nil, err
-	}
-	return signedTx, signedCheckpoints, nil
+	return e.ark.FinalizeTx(ctx, txid, signedCheckpoints)
 }
 
 // SubmitOnchainTx has arkd cosign the transaction, which it then broadcasts itself.

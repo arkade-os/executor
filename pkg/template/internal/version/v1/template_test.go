@@ -4,9 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -465,23 +462,6 @@ func TestParseRefusesUnbuildable(t *testing.T) {
 	require.ErrorIs(t, err, failure.ErrInvalidTemplate, "15 records do not fit")
 }
 
-func fixture(t testing.TB, name string) []byte {
-	t.Helper()
-	defaults := filepath.Join("..", "..", "..", "..", "..", "templates")
-	for _, dir := range []string{
-		filepath.Join("..", "..", "..", "testdata"), filepath.Join(defaults, "emulator"), defaults,
-	} {
-		doc, err := os.ReadFile(filepath.Join(dir, name))
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		require.NoError(t, err)
-		return doc
-	}
-	require.Fail(t, "no fixture "+name)
-	return nil
-}
-
 // delegateArgument is minimal.json with the key bound as a constructor argument.
 func delegateArgument(t *testing.T) []byte {
 	t.Helper()
@@ -494,16 +474,6 @@ func delegateArgument(t *testing.T) []byte {
 			"delegate": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
 		}
 	})
-}
-
-func edited(t *testing.T, doc []byte, edit func(map[string]any)) []byte {
-	t.Helper()
-	var m map[string]any
-	require.NoError(t, json.Unmarshal(doc, &m))
-	edit(m)
-	out, err := json.Marshal(m)
-	require.NoError(t, err)
-	return out
 }
 
 // twoInputs adds an input "more", its remainder output and a second advertised slot.

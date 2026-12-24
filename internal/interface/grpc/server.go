@@ -68,22 +68,22 @@ func Listen(
 			executorv1.ExecutorService_RegisterTemplate_FullMethodName,
 		))
 	}
-	publicSrv, err := listen(opts.PublicPort, publicServices, nil, publicInterceptors...)
+	publicSrv, err := listen(opts.PublicPort, publicServices, publicInterceptors...)
 	if err != nil {
 		return nil, err
 	}
+	publicSrv.http.Handler = allowAnyOrigin(publicSrv.http.Handler)
 	if opts.PublicRateLimit > 0 {
 		publicSrv.http.Handler = newRateLimiter(
 			opts.PublicRateLimit,
 		).middleware(publicSrv.http.Handler)
 	}
-	adminSrv, err := listen(
-		opts.AdminPort, adminServices, adminPages(opts.Status, opts.Health), logUnary,
-	)
+	adminSrv, err := listen(opts.AdminPort, adminServices, logUnary)
 	if err != nil {
 		publicSrv.close()
 		return nil, err
 	}
+	adminSrv.http.Handler = adminPages(opts.Status, opts.Health, adminSrv.http.Handler)
 	return &Server{public: publicSrv, admin: adminSrv}, nil
 }
 
@@ -119,7 +119,7 @@ func (p *port) close() {
 
 func listen(
 	portNumber int, register func(*grpc.Server, *gateway.ServeMux, *grpc.ClientConn),
-	pages http.Handler, interceptors ...grpc.UnaryServerInterceptor,
+	interceptors ...grpc.UnaryServerInterceptor,
 ) (*port, error) {
 	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", portNumber))
 	if err != nil {
@@ -149,7 +149,7 @@ func listen(
 		grpc:     grpcServer,
 		conn:     conn,
 		http: &http.Server{
-			Handler:           route(grpcServer, gatewayMux, pages),
+			Handler:           route(grpcServer, gatewayMux),
 			Protocols:         protocols,
 			ReadHeaderTimeout: 10 * time.Second,
 			// without ReadTimeout, h2c connections die after ReadHeaderTimeout
@@ -159,16 +159,8 @@ func listen(
 	}, nil
 }
 
-func route(grpcServer *grpc.Server, gatewayMux, pages http.Handler) http.Handler {
-	open := pages == nil // only the public port allows any origin
+func route(grpcServer *grpc.Server, gatewayMux http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if pages != nil && r.Method == http.MethodGet && servesPage(r) {
-			pages.ServeHTTP(w, r)
-			return
-		}
-		if open {
-			cors(w)
-		}
 		if r.Method == http.MethodOptions {
 			return
 		}
@@ -181,19 +173,16 @@ func route(grpcServer *grpc.Server, gatewayMux, pages http.Handler) http.Handler
 	})
 }
 
-func adminPages(status StatusSource, checks handlers.Health) http.Handler {
+func adminPages(status StatusSource, checks handlers.Health, api http.Handler) http.Handler {
 	registry := prometheus.NewRegistry()
 	registry.MustRegister(collector{status: status, health: checks})
-	metrics := promhttp.HandlerFor(registry, promhttp.HandlerOpts{})
-	mux := http.NewServeMux()
-	mux.HandleFunc("/{$}", func(w http.ResponseWriter, _ *http.Request) {
+	serveIndex := func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().
 			Set("Content-Security-Policy", "default-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
 		_, _ = w.Write(index)
-	})
-	mux.Handle("/metrics", metrics)
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+	}
+	serveHealth := func(w http.ResponseWriter, r *http.Request) {
 		entries := checks.Check(r.Context())
 		body := struct {
 			Healthy bool              `json:"healthy"`
@@ -210,8 +199,19 @@ func adminPages(status StatusSource, checks handlers.Health) http.Handler {
 			w.WriteHeader(http.StatusServiceUnavailable)
 		}
 		_ = json.NewEncoder(w).Encode(body)
+	}
+	pages := map[string]http.Handler{
+		"/":        http.HandlerFunc(serveIndex),
+		"/metrics": promhttp.HandlerFor(registry, promhttp.HandlerOpts{}),
+		"/healthz": http.HandlerFunc(serveHealth),
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if page, ok := pages[r.URL.Path]; ok && r.Method == http.MethodGet {
+			page.ServeHTTP(w, r)
+			return
+		}
+		api.ServeHTTP(w, r)
 	})
-	return mux
 }
 
 func adminOnly(methods ...string) grpc.UnaryServerInterceptor {
@@ -225,14 +225,13 @@ func adminOnly(methods ...string) grpc.UnaryServerInterceptor {
 	}
 }
 
-func cors(w http.ResponseWriter) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Headers", "*")
-	w.Header().Set("Access-Control-Allow-Methods", "POST, GET, DELETE, OPTIONS")
-}
-
-func servesPage(r *http.Request) bool {
-	return r.URL.Path == "/" || r.URL.Path == "/metrics" || r.URL.Path == "/healthz"
+func allowAnyOrigin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Headers", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "POST, GET, DELETE, OPTIONS")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func isRest(r *http.Request) bool {

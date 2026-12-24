@@ -135,7 +135,7 @@ func NewDelegation(p DelegationParams) (*Delegation, error) {
 			"%w: the template names the key of the retired emulator", ErrInvalidArgs,
 		)
 	}
-	return p.build(0, p.Signers.Current())
+	return p.build(p.Signers.Current())
 }
 
 func (d *Delegation) Cancel() error {
@@ -194,6 +194,16 @@ func (d Delegation) lockedBy(tmpl *template.Template, inst *template.Instance) b
 	return true
 }
 
+func (d Delegation) locks(slot int, output []byte) error {
+	if slot < 0 || slot >= len(d.Inputs) {
+		return fmt.Errorf("%w: it locks no input %d", ErrIneligible, slot)
+	}
+	if d.Inputs[slot].Script != hex.EncodeToString(output) {
+		return fmt.Errorf("%w: it locks %s", ErrIneligible, d.Inputs[slot].Script)
+	}
+	return nil
+}
+
 func (p DelegationParams) check() error {
 	slots := p.Template.Inputs()
 	if len(slots) == 0 || len(slots) > maxDelegationInputs {
@@ -209,29 +219,7 @@ func (p DelegationParams) check() error {
 	return nil
 }
 
-func (p DelegationParams) resolve(
-	streamID int64, candidates []template.Keys, check func(*Delegation) error,
-) (*Delegation, error) {
-	var unbuilt, unlocked error
-	for _, keys := range candidates {
-		d, err := p.build(streamID, keys)
-		if err != nil {
-			unbuilt = cmp.Or(unbuilt, err)
-			continue
-		}
-		if err := check(d); err != nil {
-			unlocked = cmp.Or(unlocked, err)
-			continue
-		}
-		if !p.Signers.Accepts(keys, p.Template.Type(), p.Now) {
-			return nil, ErrSignerDeprecated
-		}
-		return d, nil
-	}
-	return nil, cmp.Or(unlocked, unbuilt)
-}
-
-func (p DelegationParams) build(streamID int64, keys template.Keys) (*Delegation, error) {
+func (p DelegationParams) build(keys template.Keys) (*Delegation, error) {
 	if len(p.Template.Sealed()) > 0 && p.Decrypt == nil {
 		return nil, ErrNoSealingKey
 	}
@@ -273,8 +261,7 @@ func (p DelegationParams) build(streamID int64, keys template.Keys) (*Delegation
 	}
 	return &Delegation{
 		Fingerprint: fingerprint(p.Template.ID(), p.Variables), TemplateID: p.Template.ID(),
-		Variables: p.Variables, Inputs: inputs, StreamID: streamID, ExpiresAt: p.ExpiresAt,
-		Status: StatusActive,
+		Variables: p.Variables, Inputs: inputs, ExpiresAt: p.ExpiresAt, Status: StatusActive,
 	}, nil
 }
 
@@ -297,9 +284,6 @@ func instantiate(
 
 // fingerprint is hex(sha256(templateID || 0 || variables as JSON with sorted keys)).
 func fingerprint(templateID string, variables map[string]string) string {
-	if variables == nil {
-		variables = map[string]string{}
-	}
 	vars, _ := json.Marshal(variables) // a map of strings always marshals, keys sorted
 	h := sha256.New()
 	h.Write([]byte(templateID))

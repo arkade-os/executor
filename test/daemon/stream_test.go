@@ -415,12 +415,7 @@ func startClaimStream(t *testing.T, d *Daemon) string {
 
 func claimStreamTemplate(t *testing.T, d *Daemon) string {
 	t.Helper()
-	code, body := post(
-		t, d.AdminURL+"/v1/template",
-		map[string]string{"document": string(fixture(t, "claim.json"))},
-	)
-	require.Equal(t, http.StatusOK, code, string(body))
-	return decodeTemplate(t, body).ID
+	return registerDoc(t, d, fixture(t, "claim.json"))
 }
 
 func registerStreamTemplate(t *testing.T, d *Daemon, ttl int) string {
@@ -432,8 +427,6 @@ func registerStreamTemplate(t *testing.T, d *Daemon, ttl int) string {
 	return registerDoc(t, d, doc)
 }
 
-// registerUntriggeredClaim registers the claim template without its trigger, which clients may
-// register delegations of.
 func editClaim(t *testing.T, edit func(map[string]any)) []byte {
 	t.Helper()
 	var doc map[string]any
