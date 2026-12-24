@@ -57,7 +57,7 @@ func TestDefaultHTLCClaim(t *testing.T) {
 }
 
 func TestDefaultHTLCClaimSkipsACoinBelowTheLeastAmount(t *testing.T) {
-	d := start(t, func(c *config.Config) { c.TemplateMaxFailures = 1 })
+	d := start(t, func(c *config.Config) { c.Execution.TemplateMaxFailures = 1 })
 	claim := defaultTemplate(t, "htlc.json")
 	alice := fundedWallet(t)
 
@@ -103,7 +103,7 @@ func TestDefaultHTLCClaimOfAnAsset(t *testing.T) {
 }
 
 func TestDefaultHTLCClaimSkipsACoinWithoutTheAsset(t *testing.T) {
-	d := start(t, func(c *config.Config) { c.TemplateMaxFailures = 1 })
+	d := start(t, func(c *config.Config) { c.Execution.TemplateMaxFailures = 1 })
 	claim := defaultTemplate(t, "htlc.json")
 	alice := fundedWallet(t)
 	issued, err := alice.IssueAsset(t.Context(), assetAmount, nil, nil)

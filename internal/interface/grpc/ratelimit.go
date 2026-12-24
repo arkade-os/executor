@@ -23,12 +23,20 @@ type client struct {
 	lastSeen time.Time
 }
 
+func newRateLimiter(perSecond int) *rateLimiter {
+	return &rateLimiter{
+		limit:   rate.Limit(perSecond),
+		burst:   perSecond * 10,
+		clients: map[string]*client{},
+	}
+}
+
 func (l *rateLimiter) allow(ip string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	c, ok := l.clients[ip]
 	if !ok {
-		c = &client{limiter: rate.NewLimiter(l.limit, l.burst)}
+		c = &client{limiter: rate.NewLimiter(l.limit, l.burst), lastSeen: now}
 		l.clients[ip] = c
 		// purging on insert keeps the map bounded without a goroutine
 		if len(l.clients)%1024 == 0 {
@@ -51,22 +59,13 @@ func (l *rateLimiter) middleware(next http.Handler) http.Handler {
 		if err != nil {
 			ip = r.RemoteAddr
 		}
-		if parsed := net.ParseIP(
-			ip,
-		); (parsed == nil || !parsed.IsLoopback()) &&
-			!l.allow(ip, time.Now()) {
+		parsed := net.ParseIP(ip)
+		loopback := parsed != nil && parsed.IsLoopback()
+		if !loopback && !l.allow(ip, time.Now()) {
 			w.Header().Set("Retry-After", "1")
 			http.Error(w, "too many requests", http.StatusTooManyRequests)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-func newRateLimiter(perSecond int) *rateLimiter {
-	return &rateLimiter{
-		limit:   rate.Limit(perSecond),
-		burst:   perSecond * 10,
-		clients: map[string]*client{},
-	}
 }

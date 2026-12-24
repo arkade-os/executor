@@ -267,17 +267,71 @@ func TestVersionDispatchBeforeLanguageRules(t *testing.T) {
 }
 
 func TestDecoderDiagnosticPath(t *testing.T) {
-	v := loadVector(t, "onchain")
-	var doc map[string]any
-	require.NoError(t, json.Unmarshal(v.Template, &doc))
-	doc["inputs"].([]any)[0].(map[string]any)["spend"].(map[string]any)["leaf"] = false
-	raw, err := json.Marshal(doc)
-	require.NoError(t, err)
-	_, err = template.Decode(raw)
-	var diagnostic *template.Error
-	require.ErrorAs(t, err, &diagnostic)
-	require.Equal(t, "/inputs/0/spend/leaf", diagnostic.Path)
-	require.ErrorIs(t, err, template.ErrInvalidTemplate)
+	input := func(doc map[string]any) map[string]any {
+		return doc["inputs"].([]any)[0].(map[string]any)
+	}
+	output := func(doc map[string]any) map[string]any {
+		return doc["outputs"].([]any)[0].(map[string]any)
+	}
+	fixtures := []struct {
+		name string
+		edit func(doc map[string]any)
+		path string
+		kind error
+	}{
+		{
+			name: "a spend leaf",
+			edit: func(doc map[string]any) { input(doc)["spend"].(map[string]any)["leaf"] = false },
+			path: "/inputs/0/spend/leaf", kind: template.ErrInvalidTemplate,
+		},
+		{
+			name: "a locking", edit: func(doc map[string]any) { output(doc)["locking"] = 5 },
+			path: "/outputs/0/locking", kind: template.ErrInvalidTemplate,
+		},
+		{
+			name: "a definition",
+			edit: func(doc map[string]any) {
+				input(doc)["contract"].(map[string]any)["definition"] = "Release"
+			},
+			path: "/inputs/0/contract/definition", kind: template.ErrInvalidArtifact,
+		},
+		{
+			name: "a definition inside a locking",
+			edit: func(doc map[string]any) {
+				output(doc)["locking"] = map[string]any{
+					"contract": map[string]any{"definition": "Release"},
+				}
+			},
+			path: "/outputs/0/locking/contract/definition", kind: template.ErrInvalidArtifact,
+		},
+		{
+			name: "a binding",
+			edit: func(doc map[string]any) {
+				input(doc)["spend"].(map[string]any)["arguments"] = []any{[]any{}}
+			},
+			path: "/inputs/0/spend/arguments/0", kind: template.ErrInvalidTemplate,
+		},
+		{
+			name: "an integer or variable",
+			edit: func(doc map[string]any) { doc["fees"].(map[string]any)["max"] = true },
+			path: "/fees/max", kind: template.ErrInvalidTemplate,
+		},
+	}
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			v := loadVector(t, "onchain")
+			var doc map[string]any
+			require.NoError(t, json.Unmarshal(v.Template, &doc))
+			f.edit(doc)
+			raw, err := json.Marshal(doc)
+			require.NoError(t, err)
+			_, err = template.Decode(raw)
+			var diagnostic *template.Error
+			require.ErrorAs(t, err, &diagnostic)
+			require.Equal(t, f.path, diagnostic.Path)
+			require.ErrorIs(t, err, f.kind)
+		})
+	}
 }
 
 func TestMissingKeysAndMalformedSourcesReturnErrors(t *testing.T) {

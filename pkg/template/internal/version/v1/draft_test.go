@@ -10,12 +10,10 @@ import (
 
 	"github.com/arkade-os/executor/pkg/template/internal/asm"
 
-	"github.com/arkade-os/arkd/pkg/ark-lib/extension"
 	"github.com/arkade-os/executor/pkg/template/internal/failure"
 	"github.com/arkade-os/executor/pkg/template/internal/model"
 	"github.com/arkade-os/executor/pkg/template/packets"
 	"github.com/btcsuite/btcd/address/v2"
-	"github.com/btcsuite/btcd/wire/v2"
 	"github.com/stretchr/testify/require"
 )
 
@@ -187,24 +185,4 @@ func TestEvalErrorHidesValues(t *testing.T) {
 	require.ErrorIs(t, err, failure.ErrIneligible)
 	require.NotContains(t, err.Error(), hex.EncodeToString(plain))
 	require.Contains(t, err.Error(), "ErrMinimalData")
-}
-
-// sourceWith returns a source whose output 0 holds amount at a fixed P2TR script.
-func sourceWith(t testing.TB, amount int64, pkts ...extension.Packet) *model.Source {
-	t.Helper()
-	tx := wire.NewMsgTx(3)
-	tx.AddTxIn(&wire.TxIn{PreviousOutPoint: wire.OutPoint{Index: 1}})
-	tx.AddTxOut(wire.NewTxOut(amount, append([]byte{0x51, 0x20}, bytes.Repeat([]byte{1}, 32)...)))
-	if len(pkts) > 0 {
-		out, err := extension.Extension(pkts).TxOut()
-		require.NoError(t, err)
-		tx.AddTxOut(out)
-	}
-	return &model.Source{Outpoint: wire.OutPoint{Hash: tx.TxHash()}, Tx: tx, Amount: uint64(amount)}
-}
-
-// lockTo moves output 0 of src's transaction to script.
-func lockTo(src *model.Source, script []byte) {
-	src.Tx.TxOut[0].PkScript = script
-	src.Outpoint.Hash = src.Tx.TxHash()
 }

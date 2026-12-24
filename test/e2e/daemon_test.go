@@ -47,7 +47,8 @@ func start(t *testing.T, tweak ...func(*config.Config)) executor {
 	cfg := config.Default()
 	cfg.Version, cfg.DatabaseURL = "e2e", daemon.DatabaseURL()
 	cfg.ArkURL, cfg.ElectrumURL = arkURL, electrumURL
-	cfg.MaxDelegations, cfg.RetryDelay, cfg.PruneAfter, cfg.PublicRateLimit = 50_000, 5*time.Second, 0, 0
+	cfg.Delegations.MaxDelegations, cfg.Delegations.PruneAfter = 50_000, 0
+	cfg.Execution.RetryDelay, cfg.PublicRateLimit = 5*time.Second, 0
 	cfg.BatchCosignerKey, cfg.SealingKey = batchCosigner, sealing
 	daemon.ResetDatabase(t, cfg.DatabaseURL)
 	return boot(t, cfg, tweak)

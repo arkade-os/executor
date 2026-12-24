@@ -247,10 +247,7 @@ func TestDelegationExpire(t *testing.T) {
 		require.NoError(t, repo.AddOrUpdate(t.Context(), &created))
 		ids[name] = created.ID
 	}
-	cancelled, err := repo.Get(t.Context(), ids["cancelled past"])
-	require.NoError(t, err)
-	require.NoError(t, cancelled.Cancel())
-	require.NoError(t, repo.AddOrUpdate(t.Context(), cancelled))
+	cancelDelegation(t, repo.db, ids["cancelled past"])
 
 	expired, err := repo.Expire(t.Context(), now)
 	require.NoError(t, err)
@@ -286,10 +283,7 @@ func TestDelegationExpireIdle(t *testing.T) {
 		require.NoError(t, repo.AddOrUpdate(t.Context(), &spawned))
 		ids["spawned"] = spawned.ID
 		ids["parked"] = park(t, repo, testDelegation("parked"), ids["present coin"])
-		cancelled, err := repo.Get(t.Context(), ids["cancelled"])
-		require.NoError(t, err)
-		require.NoError(t, cancelled.Cancel())
-		require.NoError(t, repo.AddOrUpdate(t.Context(), cancelled))
+		cancelDelegation(t, repo.db, ids["cancelled"])
 		for name, id := range ids {
 			if name != "recent" {
 				backdate(t, repo, "created_at", id, 48*time.Hour)
@@ -432,10 +426,7 @@ func TestDelegationExpireSettled(t *testing.T) {
 		require.NoError(t, repo.AddOrUpdate(t.Context(), &client))
 		ids["client"] = client.ID
 		ids["parked"] = park(t, repo, testSpawned("parked", stream.ID), client.ID)
-		cancelled, err := repo.Get(t.Context(), ids["cancelled"])
-		require.NoError(t, err)
-		require.NoError(t, cancelled.Cancel())
-		require.NoError(t, repo.AddOrUpdate(t.Context(), cancelled))
+		cancelDelegation(t, repo.db, ids["cancelled"])
 		for name, id := range ids {
 			if name != "recent" {
 				backdate(t, repo, "updated_at", id, 2*time.Hour)
@@ -444,7 +435,7 @@ func TestDelegationExpireSettled(t *testing.T) {
 		insertCoin(t, repo, "aa:0", ids["spent"], delegation.Spent)
 		insertCoin(t, repo, "bb:0", ids["present coin"], delegation.Present)
 		insertCoin(t, repo, "cc:0", ids["just spent"], delegation.Spent)
-		_, err = repo.db.db.ExecContext(
+		_, err := repo.db.db.ExecContext(
 			t.Context(),
 			"UPDATE coins SET updated_at = now() - interval '2 hours' WHERE outpoint <> 'cc:0'",
 		)
@@ -537,10 +528,7 @@ func TestDelegationListAndCount(t *testing.T) {
 		require.NoError(t, repo.AddOrUpdate(t.Context(), &created))
 		ids = append(ids, created.ID)
 	}
-	second, err := repo.Get(t.Context(), ids[1])
-	require.NoError(t, err)
-	require.NoError(t, second.Cancel())
-	require.NoError(t, repo.AddOrUpdate(t.Context(), second))
+	cancelDelegation(t, repo.db, ids[1])
 
 	all, err := repo.List(t.Context(), delegation.ListFilter{Limit: 10})
 	require.NoError(t, err)
@@ -583,33 +571,6 @@ func testDelegations(t *testing.T) *DelegationRepository {
 	tpl := testTemplate("t")
 	require.NoError(t, db.Templates().AddOrUpdate(t.Context(), &tpl))
 	return db.Delegations()
-}
-
-func testDelegation(fingerprint string) delegation.Delegation {
-	return delegation.Delegation{
-		Fingerprint: fingerprint,
-		TemplateID:  "t",
-		Variables:   map[string]string{"owner": "02ab"},
-		Inputs: []delegation.Input{{
-			Name: "funds", Script: "5120aa", Tapscripts: []string{"51"},
-			Address: "addr-" + fingerprint, Sequence: 0xffffffff,
-		}},
-		Status: delegation.StatusActive,
-	}
-}
-
-func testSpawned(fingerprint string, streamID int64) delegation.Delegation {
-	d := testDelegation(fingerprint)
-	d.StreamID = streamID
-	return d
-}
-
-func testStream() delegation.Stream {
-	return delegation.Stream{
-		TemplateID: "t",
-		Variables:  map[string]string{"a": "01"},
-		Status:     delegation.StatusActive,
-	}
 }
 
 func withExpiry(d delegation.Delegation, at *time.Time) delegation.Delegation {

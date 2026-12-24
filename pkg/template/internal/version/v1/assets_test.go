@@ -33,7 +33,7 @@ func TestIssuesAndBurns(t *testing.T) {
 	require.Equal(t, map[string]uint64{a1: 7, a2: 4}, a.assets[0])
 	require.Equal(t, map[string]uint64{a1: 3}, a.assets[2], "the burn")
 
-	p, err := assetPacket(inst, d, src, a)
+	p, err := inst.assetPacket(d, src, a)
 	require.NoError(t, err)
 	groups := p.(asset.Packet)
 	require.Len(t, groups, 4)

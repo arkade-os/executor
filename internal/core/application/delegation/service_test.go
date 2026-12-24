@@ -234,7 +234,6 @@ func TestExpireDelegations(t *testing.T) {
 	tests := []struct {
 		name            string
 		limits          Limits
-		count           int
 		notified        []int64
 		idleBefore      time.Time
 		pruneBefore     time.Time
@@ -242,16 +241,16 @@ func TestExpireDelegations(t *testing.T) {
 	}{
 		{
 			name: "idle expiry off", limits: Limits{PruneAfter: day},
-			count: 1, notified: []int64{1}, pruneBefore: now.Add(-day),
+			notified: []int64{1}, pruneBefore: now.Add(-day),
 		},
 		{
 			name: "idle expiry on", limits: Limits{PruneAfter: day, IdleExpiry: 2 * day},
-			count: 3, notified: []int64{1, 2, 3}, idleBefore: now.Add(-2 * day),
+			notified: []int64{1, 2, 3}, idleBefore: now.Add(-2 * day),
 			pruneBefore: now.Add(-day), pruneIdleBefore: now.Add(-day),
 		},
 		{
 			name: "pruning off", limits: Limits{IdleExpiry: 2 * day},
-			count: 3, notified: []int64{1, 2, 3}, idleBefore: now.Add(-2 * day),
+			notified: []int64{1, 2, 3}, idleBefore: now.Add(-2 * day),
 		},
 	}
 	for _, tt := range tests {
@@ -264,9 +263,7 @@ func TestExpireDelegations(t *testing.T) {
 			var notified []int64
 			s.OnChange(func(d delegation.Delegation) { notified = append(notified, d.ID) })
 
-			n, err := s.ExpireDelegations(t.Context(), now)
-			require.NoError(t, err)
-			require.Equal(t, tt.count, n)
+			require.NoError(t, s.ExpireDelegations(t.Context(), now))
 			require.Equal(t, tt.notified, notified)
 			require.Equal(t, tt.idleBefore, repo.idleBefore)
 			if !tt.idleBefore.IsZero() {

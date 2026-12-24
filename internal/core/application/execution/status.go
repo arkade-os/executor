@@ -133,21 +133,6 @@ func (s *Service) forecast(ctx context.Context, st *Status) error {
 	return nil
 }
 
-func (s *Service) plan(now time.Time) execution.Plan {
-	return execution.NewPlan(slices.Collect(maps.Values(s.entries)), s.session, now)
-}
-
-func (s *Service) counts() (reserved, queued int) {
-	for _, e := range s.entries {
-		if e.Reserved {
-			reserved++
-		} else {
-			queued++
-		}
-	}
-	return reserved, queued
-}
-
 func (s *Service) publish(now time.Time) {
 	plan := s.plan(now)
 	reserved, queued := s.counts()

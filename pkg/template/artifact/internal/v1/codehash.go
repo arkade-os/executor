@@ -231,24 +231,21 @@ func (r *renamer) token(tok string) (string, error) {
 	if p == nil {
 		return tok, nil
 	}
-	switch key := asm.ServiceKey(p[1]); key {
-	case asm.OperatorKey, asm.BatchCosignerKey, asm.OperatorExitDelay:
-		return "<" + key + ">", nil
-	}
-	parts := strings.Split(p[1], ":")
-	switch {
-	case len(parts) == 2 && (parts[0] == asm.OperatorKey || parts[0] == asm.EmulatorKey):
-		if g, ok := r.groups[parts[1]]; ok {
-			return "<" + parts[0] + ":" + g + ">", nil
+	switch ref := asm.ParseReference(p[1]); ref.Kind {
+	case asm.ServiceValue:
+		return "<" + ref.Service + ">", nil
+	case asm.TweakedService:
+		if g, ok := r.groups[ref.Function]; ok {
+			return "<" + ref.Service + ":" + g + ">", nil
 		}
-	case len(parts) == 3 && parts[0] == "TWEAK":
-		path, isPath := r.paths[parts[1]]
-		g, isGroup := r.groups[parts[2]]
+	case asm.TweakedField:
+		path, isPath := r.paths[ref.Field]
+		g, isGroup := r.groups[ref.Function]
 		if isPath && isGroup {
 			return "<TWEAK:" + path + ":" + g + ">", nil
 		}
-	case len(parts) == 1:
-		if path, ok := r.paths[p[1]]; ok {
+	case asm.ConstructorField:
+		if path, ok := r.paths[ref.Field]; ok {
 			return "<" + path + ">", nil
 		}
 	}

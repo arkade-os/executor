@@ -25,6 +25,7 @@ const (
 	timeOffset   = 68 // of a header's timestamp
 	medianBlocks = 11
 	eventsBuffer = 256
+	maxScripts   = 345
 )
 
 const feeTarget = 2
@@ -49,6 +50,16 @@ type subscription struct {
 }
 
 func NewWatcher(rawURL string) (*Watcher, error) { return newWatcher(rawURL, defaultTimings) }
+
+func newWatcher(rawURL string, times timings) (*Watcher, error) {
+	c, err := newClient(rawURL, times)
+	if err != nil {
+		return nil, err
+	}
+	w := &Watcher{c: c, hashes: map[string]string{}}
+	c.start(w.notify, w.resync)
+	return w, nil
+}
 
 func (w *Watcher) Close() { w.c.close() }
 
@@ -222,7 +233,7 @@ func (s *subscription) Update(ctx context.Context, add, remove []string) error {
 		!errors.Is(err, ports.ErrDisconnected) {
 		return err
 	}
-	for chunk := range slices.Chunk(removeHashes, ports.MaxChainScripts) {
+	for chunk := range slices.Chunk(removeHashes, maxScripts) {
 		calls := make([]call, len(chunk))
 		for i, h := range chunk {
 			calls[i] = call{method: "blockchain.scripthash.unsubscribe", params: []any{h}}
@@ -275,7 +286,7 @@ func (w *Watcher) resync(ctx context.Context) error {
 }
 
 func (w *Watcher) subscribeHashes(ctx context.Context, hashes []string) error {
-	for chunk := range slices.Chunk(hashes, ports.MaxChainScripts) {
+	for chunk := range slices.Chunk(hashes, maxScripts) {
 		calls := make([]call, len(chunk))
 		for i, h := range chunk {
 			calls[i] = call{method: "blockchain.scripthash.subscribe", params: []any{h}}
@@ -370,17 +381,6 @@ func (s *subscription) emit(ev ports.ChainEvent) bool {
 	case <-s.ctx.Done():
 		return false
 	}
-}
-
-func newWatcher(rawURL string, times timings) (*Watcher, error) {
-	c, err := newClient(rawURL, times)
-	if err != nil {
-		return nil, err
-	}
-	w := &Watcher{c: c, hashes: map[string]string{}}
-	c.onNotify, c.onReconnect = w.notify, w.resync
-	c.start()
-	return w, nil
 }
 
 func scriptHashes(scripts []string) ([]string, error) {

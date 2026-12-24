@@ -3,14 +3,11 @@ package v1
 import (
 	"bytes"
 	"fmt"
-	"maps"
-	"math"
 	"slices"
 
 	"github.com/arkade-os/executor/pkg/template/internal/model"
 
 	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
-	"github.com/arkade-os/executor/pkg/template/internal/asm"
 	"github.com/arkade-os/executor/pkg/template/internal/contract"
 	"github.com/arkade-os/executor/pkg/template/internal/failure"
 )
@@ -75,12 +72,12 @@ func (t *Template) Instantiate(c model.Context) (*Instance, error) {
 		if err != nil {
 			return nil, fmt.Errorf("input %q: %w", in.name, err)
 		}
-		lt, err := checkClosure(in, ct, t.typ)
-		if err != nil {
+		if err := checkClosure(in, ct, t.typ); err != nil {
 			return nil, err
 		}
-		cltv, csv := leafLocks(ct.Proofs[[2]string{in.function, in.leaf}].Script)
-		if lt == nil && cltv != nil {
+		cltv, csv := leafLocks(in.proof(ct).Script)
+		var lt *arklib.AbsoluteLocktime
+		if cltv != nil {
 			v := arklib.AbsoluteLocktime(*cltv)
 			lt = &v
 		}
@@ -105,67 +102,12 @@ func (t *Template) Instantiate(c model.Context) (*Instance, error) {
 	return i, nil
 }
 
-func (t *Template) checkRanges(vars map[string][]byte, skipSealed bool) error {
-	check := func(name string, lo, hi int64) error {
-		if skipSealed && t.sealed[name] {
-			return nil
-		}
-		if n, err := asm.ParseScriptNum(vars[name]); err != nil || n < lo || n > hi {
-			return fmt.Errorf("%w: %q must be in %d..%d", failure.ErrInvalidVariables, name, lo, hi)
-		}
-		return nil
-	}
-	for _, in := range t.inputs {
-		if in.leadVariable != "" {
-			if err := check(in.leadVariable, 1, math.MaxUint32); err != nil {
-				return err
-			}
-		}
-	}
-	locks := []*lockSpec{t.locktime}
-	for _, in := range t.inputs {
-		locks = append(locks, in.sequence)
-	}
-	for _, l := range locks {
-		if l != nil && l.variable != "" {
-			if err := check(l.variable, 0, math.MaxUint32); err != nil {
-				return err
-			}
-		}
-	}
-	if t.fee != nil && t.fee.maxVariable != "" {
-		return check(t.fee.maxVariable, 0, asm.MaxScriptNum)
-	}
-	return nil
+func (i *Instance) Tapscripts(slot int) []string {
+	return slices.Clone(i.contracts[i.firstCoin(slot)].Tapscripts)
 }
 
-func (t *Template) validateVariables(vars map[string][]byte, skipSealed bool) error {
-	if len(vars) != len(t.variables) {
-		return fmt.Errorf(
-			"%w: %d values for %d variables",
-			failure.ErrInvalidVariables,
-			len(vars),
-			len(t.variables),
-		)
-	}
-	for _, n := range slices.Sorted(maps.Keys(t.variables)) {
-		typ := t.variables[n]
-		v, ok := vars[n]
-		if !ok {
-			return fmt.Errorf("%w: missing %q", failure.ErrInvalidVariables, n)
-		}
-		if t.isTaptree(n) || skipSealed && t.sealed[n] {
-			continue
-		}
-		if err := asm.CanonicalBytes(typ, v); err != nil {
-			return fmt.Errorf("%w: variable %q: %v", failure.ErrInvalidVariables, n, err)
-		}
-	}
-	if err := t.checkRanges(vars, skipSealed); err != nil {
-		return err
-	}
-
-	return nil
+func (i *Instance) PkScript(slot int) []byte {
+	return bytes.Clone(i.contracts[i.firstCoin(slot)].PkScript)
 }
 
 func checkSources(sources []*model.Source, n int) error {

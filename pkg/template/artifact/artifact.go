@@ -10,7 +10,6 @@ import (
 
 	v1 "github.com/arkade-os/executor/pkg/template/artifact/internal/v1"
 	"github.com/arkade-os/executor/pkg/template/internal/failure"
-	"github.com/arkade-os/executor/pkg/template/internal/jcs"
 )
 
 const Version1 = "artifact/v1"
@@ -84,12 +83,8 @@ func ParseVersion(version string, raw []byte) (*Artifact, error) {
 	if err != nil {
 		return nil, err
 	}
-	canonical, err := jcs.Canonical(a.Definition.Canonical())
-	if err != nil {
-		return nil, err
-	}
 	return &Artifact{
-		version: version, id: a.ID, canonical: canonical, definition: a.Definition,
+		version: version, id: a.ID, canonical: a.Canonical, definition: a.Definition,
 		contracts: a.Contracts,
 	}, nil
 }

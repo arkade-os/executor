@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"strings"
 
 	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
 	"github.com/arkade-os/arkd/pkg/ark-lib/script"
@@ -61,24 +60,24 @@ func Build(
 	}
 
 	leafLookup := func(name string) (asm.Value, error) {
-		parts := strings.Split(name, ":")
+		ref := asm.ParseReference(name)
 		switch {
-		case asm.ServiceKey(name) == asm.OperatorKey:
+		case ref.Kind == asm.ServiceValue && ref.Service == asm.OperatorKey:
 			return asm.Value{Type: "bytes32", Raw: schnorr.SerializePubKey(keys.Operator)}, nil
-		case asm.ServiceKey(name) == asm.BatchCosignerKey:
+		case ref.Kind == asm.ServiceValue && ref.Service == asm.BatchCosignerKey:
 			pk, err := batchCosigner(keys)
 			if err != nil {
 				return asm.Value{}, err
 			}
 			return asm.Value{Type: "bytes32", Raw: schnorr.SerializePubKey(pk)}, nil
-		case asm.ServiceKey(name) == asm.OperatorExitDelay:
+		case ref.Kind == asm.ServiceValue && ref.Service == asm.OperatorExitDelay:
 			return exitDelay(keys)
-		case len(parts) == 2 && parts[0] == asm.EmulatorKey:
-			return tweak(c, keys.Emulator, parts[1])
-		case len(parts) == 2 && parts[0] == asm.OperatorKey:
-			return tweak(c, keys.Operator, parts[1])
-		case len(parts) == 3 && parts[0] == "TWEAK":
-			v, err := field(args, parts[1])
+		case ref.Kind == asm.TweakedService && ref.Service == asm.EmulatorKey:
+			return tweak(c, keys.Emulator, ref.Function)
+		case ref.Kind == asm.TweakedService && ref.Service == asm.OperatorKey:
+			return tweak(c, keys.Operator, ref.Function)
+		case ref.Kind == asm.TweakedField:
+			v, err := field(args, ref.Field)
 			if err != nil {
 				return asm.Value{}, err
 			}
@@ -86,7 +85,7 @@ func Build(
 			if err != nil {
 				return asm.Value{}, err
 			}
-			return tweak(c, pk, parts[2])
+			return tweak(c, pk, ref.Function)
 		}
 		return keyField(args, name)
 	}

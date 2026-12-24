@@ -3,9 +3,13 @@ package v1
 import (
 	"fmt"
 	"math"
+	"slices"
 
+	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
+	"github.com/arkade-os/arkd/pkg/ark-lib/script"
 	"github.com/arkade-os/emulator/pkg/arkade"
 	"github.com/arkade-os/executor/pkg/template/internal/asm"
+	"github.com/arkade-os/executor/pkg/template/internal/contract"
 	"github.com/arkade-os/executor/pkg/template/internal/failure"
 	"github.com/arkade-os/executor/pkg/template/internal/model"
 	"github.com/arkade-os/executor/pkg/template/internal/version/v1/schema"
@@ -22,15 +26,15 @@ const (
 
 // arkd derives the locktime and the sequences of a virtual spend itself.
 func (c *compiler) locks() error {
-	spec := func(v *schema.IntOrVar, what string) (*lockSpec, error) {
+	spec := func(v *schema.IntOrVar, what string) (*intValue, error) {
 		if v == nil {
 			return nil, nil
 		}
 		if c.t.typ == model.Virtual || c.t.typ == model.Proof && what == "locktime" {
 			return nil, fmt.Errorf("%w: %s in a %s template", failure.ErrUnsupported, what, c.t.typ)
 		}
-		n, name, err := c.intVariable(*v)
-		return &lockSpec{n: n, variable: name}, err
+		n, err := c.intValue(*v)
+		return &n, err
 	}
 	var err error
 	if c.t.locktime, err = spec(c.doc.Locktime, "locktime"); err != nil {
@@ -43,14 +47,6 @@ func (c *compiler) locks() error {
 		}
 	}
 	return nil
-}
-
-func (i *Instance) lockValue(l *lockSpec) uint32 {
-	if l.variable == "" {
-		return uint32(l.n)
-	}
-	n, _ := asm.ParseScriptNum(i.vars[l.variable]) // range checked with the variables
-	return uint32(n)
 }
 
 // leafLocks reads <x> OP_CHECKLOCKTIMEVERIFY and <x> OP_CHECKSEQUENCEVERIFY from a leaf script,
@@ -97,7 +93,7 @@ func (i *Instance) resolveLocks(csvs []*uint32) error {
 		}
 	}
 	if t.locktime != nil {
-		n := i.lockValue(t.locktime)
+		n := uint32(i.intValue(*t.locktime))
 		if n < i.locktime || i.locktime > 0 &&
 			(n >= locktimeThreshold) != (i.locktime >= locktimeThreshold) {
 			return fmt.Errorf(
@@ -118,7 +114,7 @@ func (i *Instance) resolveLocks(csvs []*uint32) error {
 			seq = *csv
 		}
 		if in.sequence != nil {
-			seq = i.lockValue(in.sequence)
+			seq = uint32(i.intValue(*in.sequence))
 			if csv != nil && !acceptsCSV(seq, *csv) {
 				return fmt.Errorf(
 					"%w: input %q: sequence %d is not accepted by its leaf",
@@ -133,6 +129,15 @@ func (i *Instance) resolveLocks(csvs []*uint32) error {
 	return nil
 }
 
+// Locktime is the absolute locktime of slot's spend leaf, which arkd compares with its chain tip.
+func (i *Instance) Locktime(slot int) (arklib.AbsoluteLocktime, bool) {
+	slot = i.firstCoin(slot)
+	if lt := i.locktimes[slot]; lt != nil {
+		return *lt, true
+	}
+	return 0, false
+}
+
 func (i *Instance) TxLocktime() uint32 { return i.locktime }
 
 func (i *Instance) Sequence(slot int) uint32 {
@@ -143,70 +148,48 @@ func (i *Instance) Sequence(slot int) uint32 {
 	return i.sequences[slot]
 }
 
-func (i *Instance) OfflineSpend(directOnchain bool) error {
-	var arkdTweaked, emulatorTweaked bool
-	for _, in := range i.tmpl.inputs {
-		leaf := in.selectedLeaf
-		if leaf == nil {
-			return fmt.Errorf("%w: input %q has no spend leaf", failure.ErrUnsupported, in.name)
-		}
-		for _, w := range leaf.Witness {
-			if w.Type == "signature" && !w.Injected {
-				return fmt.Errorf(
-					"%w: input %q: leaf %q needs signature %q, which nobody injects",
-					failure.ErrUnsupported, in.name, leaf.Name, w.Name,
-				)
-			}
-		}
-		arkd, emulator, err := offlineSigners(leaf.Asm, directOnchain)
-		if err != nil {
-			return fmt.Errorf("%w: input %q: %v", failure.ErrUnsupported, in.name, err)
-		}
-		arkdTweaked, emulatorTweaked = arkdTweaked || arkd, emulatorTweaked || emulator
+func isCLTV(tok string) bool { return tok == "OP_CHECKLOCKTIMEVERIFY" || tok == "OP_NOP2" }
+
+// The emulator accepts only ark-lib closures on a leaf naming its key, and arkd builds a locktime
+// only from a CLTV multisig.
+func checkClosure(in input, ct *contract.Contract, typ model.Type) error {
+	l := in.leaf
+	emulated := slices.ContainsFunc(l.Asm, func(tok string) bool {
+		kind := asm.TokenReference(tok).Kind
+		return kind == asm.TweakedService || kind == asm.TweakedField
+	})
+	cltv := typ != model.Onchain && slices.ContainsFunc(l.Asm, isCLTV)
+	if !emulated && !cltv {
+		return nil
 	}
-	if arkdTweaked && emulatorTweaked {
+	c, err := script.DecodeClosure(in.proof(ct).Script)
+	_, isLock := c.(*script.CLTVMultisigClosure)
+	switch {
+	case cltv && !isLock:
 		return fmt.Errorf(
-			"%w: the spent leaves name both arkd's tweaked key and the emulator's",
-			failure.ErrUnsupported,
+			"%w: input %q: leaf %q is not a CLTV multisig closure", failure.ErrUnsupported, in.name,
+			l.Name,
+		)
+	case err != nil:
+		return fmt.Errorf(
+			"%w: input %q: leaf %q is not a closure", failure.ErrUnsupported, in.name, l.Name,
 		)
 	}
 	return nil
 }
 
-// arkd settles a leaf only when it names its signer key, plain or tweaked by an arkade script, and
-// its plain key signs no bitcoin transaction.
-func offlineSigners(
-	tokens []string, directOnchain bool,
-) (arkdTweaked, emulatorTweaked bool, err error) {
-	arkdPlain := false
-	for n, tok := range tokens {
-		switch tok {
-		case "OP_CHECKSIG", "OP_CHECKSIGVERIFY", "OP_CHECKSIGADD":
-		default:
+func sameDomain(lts []*arklib.AbsoluteLocktime) bool {
+	var first *arklib.AbsoluteLocktime
+	for _, lt := range lts {
+		if lt == nil {
 			continue
 		}
-		if n == 0 {
-			return false, false, fmt.Errorf("%w: checksig has no key", failure.ErrUnsupported)
+		if first != nil && first.IsSeconds() != lt.IsSeconds() {
+			return false
 		}
-		key := tokens[n-1]
-		m := asm.Placeholder.FindStringSubmatch(key)
-		switch {
-		case asm.Tweaked(key, asm.EmulatorKey):
-			emulatorTweaked = true
-		case asm.Tweaked(key, asm.OperatorKey):
-			arkdTweaked = true
-		case m != nil && asm.ServiceKey(m[1]) == asm.OperatorKey && !directOnchain:
-			arkdPlain = true
-		default:
-			return false, false, fmt.Errorf(
-				"%w: signer %s is not available offline", failure.ErrUnsupported, key,
-			)
-		}
+		first = lt
 	}
-	if !directOnchain && !arkdPlain && !arkdTweaked {
-		return false, false, fmt.Errorf("%w: arkd signs no key of the leaf", failure.ErrUnsupported)
-	}
-	return arkdTweaked, emulatorTweaked, nil
+	return true
 }
 
 // acceptsCSV reports whether nSequence seq satisfies <req> OP_CHECKSEQUENCEVERIFY (BIP 112).

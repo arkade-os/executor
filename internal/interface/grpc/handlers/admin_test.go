@@ -349,38 +349,6 @@ func TestListAttempts(t *testing.T) {
 	require.Equal(t, codes.NotFound, status.Code(err))
 }
 
-func TestExpireDelegations(t *testing.T) {
-	admin, public := testAdmin(t)
-	id := registerDefault(t, public)
-	soon := time.Now().Add(48 * time.Hour)
-	reg, err := public.RegisterDelegation(t.Context(), &executorv1.RegisterDelegationRequest{
-		TemplateId: id, Variables: renewalVariables(t), ExpiresAt: soon.Unix(),
-	})
-	require.NoError(t, err)
-	forever, err := public.RegisterDelegation(
-		t.Context(),
-		&executorv1.RegisterDelegationRequest{TemplateId: id, Variables: renewalVariables(t, 2)},
-	)
-	require.NoError(t, err)
-
-	n, err := admin.delegations.ExpireDelegations(t.Context(), soon.Add(-time.Second))
-	require.NoError(t, err)
-	require.Zero(t, n)
-	n, err = admin.delegations.ExpireDelegations(t.Context(), soon)
-	require.NoError(t, err)
-	require.Equal(t, 1, n)
-	gone, err := admin.GetDelegationDetail(
-		t.Context(), &executorv1.GetDelegationDetailRequest{Id: reg.GetDelegation().GetId()},
-	)
-	require.NoError(t, err)
-	require.Equal(t, "expired", gone.GetDelegation().GetStatus())
-	got, err := admin.GetDelegationDetail(
-		t.Context(), &executorv1.GetDelegationDetailRequest{Id: forever.GetDelegation().GetId()},
-	)
-	require.NoError(t, err)
-	require.Equal(t, "active", got.GetDelegation().GetStatus())
-}
-
 func TestGetStatus(t *testing.T) {
 	soon := time.Unix(1_800_000_100, 0)
 	stub := &statusStub{status: executionapp.Status{

@@ -137,16 +137,12 @@ func TestClaimsFollowTheActiveDelegations(t *testing.T) {
 	require.Len(t, watched, 2)
 	require.Equal(t, "5120bb", watched[0].Script)
 	require.Equal(
-		t, []delegation.Claim{{DelegationID: boarding.ID, Onchain: true, Locktime: 800}},
-		watched[0].Claims,
+		t, []delegation.Claim{{DelegationID: boarding.ID, Locktime: 800}}, watched[0].Claims,
 	)
 	require.True(t, watched[0].Onchain)
 	require.Empty(t, watched[0].Coins)
 	require.Equal(
-		t, []delegation.Claim{
-			{DelegationID: id, Address: "addr-a", Sequence: 0xffffffff},
-			{DelegationID: spawned.ID, Address: "addr-c", Spawned: true, Sequence: 0xffffffff},
-		},
+		t, []delegation.Claim{{DelegationID: id}, {DelegationID: spawned.ID, Spawned: true}},
 		watched[1].Claims,
 	)
 	require.Equal(t, []string{"a:0"}, outpointsOf(watched[1].Coins))
@@ -161,10 +157,7 @@ func TestClaimsFollowTheActiveDelegations(t *testing.T) {
 	require.NoError(t, repo.db.Delegations().AddOrUpdate(ctx, &spawned))
 	watched, err = repo.Watched(ctx, []string{"5120aa"})
 	require.NoError(t, err)
-	require.Equal(
-		t, []delegation.Claim{{DelegationID: id, Address: "addr-a", Sequence: 0xffffffff}},
-		watched[0].Claims,
-	)
+	require.Equal(t, []delegation.Claim{{DelegationID: id}}, watched[0].Claims)
 }
 
 func TestReadyCoins(t *testing.T) {
@@ -202,10 +195,7 @@ func TestReadyCoins(t *testing.T) {
 		coin("e:0", "5120ee", retried, past), coin("f:0", "5120ff", cancelled, past),
 		coin("g:0", "5120ac", pair.ID, past), coin("g:1", "5120ac", pair.ID, past),
 	))
-	d, err := repo.db.Delegations().Get(ctx, cancelled)
-	require.NoError(t, err)
-	require.NoError(t, d.Cancel())
-	require.NoError(t, repo.db.Delegations().AddOrUpdate(ctx, d))
+	cancelDelegation(t, repo.db, cancelled)
 	require.NoError(t, repo.Hold(ctx, []string{"d:1"}))
 	require.NoError(t, repo.Release(ctx, []string{"e:0"}, now.Add(30*time.Minute)))
 
@@ -327,10 +317,7 @@ func TestStrandedScripts(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, stranded)
 
-	d, err := repo.db.Delegations().Get(ctx, id)
-	require.NoError(t, err)
-	require.NoError(t, d.Cancel())
-	require.NoError(t, repo.db.Delegations().AddOrUpdate(ctx, d))
+	cancelDelegation(t, repo.db, id)
 	stranded, err = repo.Stranded(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []string{"5120aa"}, stranded, "another delegation watches it")
@@ -405,10 +392,7 @@ func TestUpcoming(t *testing.T) {
 		coin("d:0", cancelled, 0, "5120d0", -time.Hour, day),
 	))
 	require.NoError(t, repo.Hold(ctx, []string{"c:0"}))
-	d, err := repo.db.Delegations().Get(ctx, cancelled)
-	require.NoError(t, err)
-	require.NoError(t, d.Cancel())
-	require.NoError(t, repo.db.Delegations().AddOrUpdate(ctx, d))
+	cancelDelegation(t, repo.db, cancelled)
 
 	tests := []struct {
 		name     string
@@ -567,28 +551,8 @@ func TestReadyWaitsForSequenceAndTxLocktime(t *testing.T) {
 
 func testCoins(t *testing.T) (*CoinRepository, int64) {
 	t.Helper()
-	db := testDB(t)
-	tpl := testTemplate("t")
-	require.NoError(t, db.Templates().AddOrUpdate(t.Context(), &tpl))
-	d := testDelegation("a")
-	require.NoError(t, db.Delegations().AddOrUpdate(t.Context(), &d))
-	return db.Coins(), d.ID
-}
-
-func testCoin(outpoint string, delegationID int64, createdAt time.Time) delegation.Coin {
-	return delegation.Coin{
-		Outpoint:     outpoint,
-		DelegationID: delegationID,
-		Input:        0,
-		Script:       "5120aa",
-		Amount:       1000,
-		ExpiresAt: createdAt.Add(
-			time.Hour,
-		),
-		CreatedAt: createdAt,
-		Due:       createdAt.Add(30 * time.Minute),
-		Status:    delegation.Present,
-	}
+	db, id := seededDB(t)
+	return db.Coins(), id
 }
 
 func presentAt(t *testing.T, repo *CoinRepository, script string) []delegation.Coin {

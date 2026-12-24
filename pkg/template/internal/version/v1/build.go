@@ -179,8 +179,8 @@ func place(outs []*wire.TxOut, pos []int, ext int) []*wire.TxOut {
 func (i *Instance) spends(d *draft) ([]spending, error) {
 	out := make([]spending, len(i.tmpl.inputs))
 	for slot, in := range i.tmpl.inputs {
-		out[slot].leaf = in.selectedLeaf
-		out[slot].proof = i.contracts[slot].Proofs[[2]string{in.function, in.leaf}]
+		out[slot].leaf = in.leaf
+		out[slot].proof = in.proof(i.contracts[slot])
 		for _, w := range out[slot].leaf.Witness {
 			if w.Type == "signature" {
 				continue
@@ -193,7 +193,7 @@ func (i *Instance) spends(d *draft) ([]spending, error) {
 		}
 		// metadata lists stack items top first; a witness lists them bottom first
 		slices.Reverse(out[slot].witness)
-		cov, ok := i.contracts[slot].Covenants[in.function]
+		cov, ok := i.contracts[slot].Covenants[in.function.Name]
 		if !ok {
 			continue
 		}
@@ -214,7 +214,7 @@ func (i *Instance) spends(d *draft) ([]spending, error) {
 
 // decoded evaluates b with slot as context input and requires the canonical bytes of typ.
 func (i *Instance) decoded(b byteTemplate, typ string, d *draft, slot int) ([]byte, error) {
-	raw, err := i.resolve(b, d, d.index(slot))
+	raw, err := i.resolve(b, d, slot)
 	if err != nil {
 		return nil, err
 	}
