@@ -178,7 +178,7 @@ func (i *Instance) extension(
 ) (extension.Extension, error) {
 	t := i.tmpl
 	var ext extension.Extension
-	assets, err := assetPacket(i, d, sources, a)
+	assets, err := i.assetPacket(d, sources, a)
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +226,7 @@ func (i *Instance) extension(
 			}
 			emitted[r.typ] = packets.Raw(r.typ, body)
 		case "emit":
-			body, err := i.resolve(r.data, d, d.index(r.from))
+			body, err := i.resolve(r.data, d, r.from)
 			if err != nil {
 				return nil, fmt.Errorf("packet %d: %w", r.typ, err)
 			}

@@ -3,10 +3,15 @@ package schema
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/arkade-os/executor/pkg/template/artifact"
+	"github.com/arkade-os/executor/pkg/template/internal/failure"
+	"github.com/arkade-os/executor/pkg/template/internal/jcs"
 )
 
 // PathError retains the JSON Pointer without changing the original error category.
@@ -26,6 +31,21 @@ type objectReader struct {
 	values map[string]any
 	path   string
 	err    error
+}
+
+func DecodeValue(v any) (*Template, error) {
+	if err := jcs.CheckNumbers(v); err != nil {
+		return nil, fmt.Errorf("%w: %v", failure.ErrInvalidTemplate, err)
+	}
+	decoded, err := readTemplate(v, "")
+	if err != nil {
+		return nil, err
+	}
+	t := &decoded
+	if err := t.check(); err != nil {
+		return nil, err
+	}
+	return t, nil
 }
 
 func (e *PathError) Error() string       { return e.Err.Error() }
@@ -178,26 +198,109 @@ func dictionary[T any](read func(any, string) (T, error)) func(any, string) (map
 
 func readBinding(v any, path string) (Binding, error) {
 	var out Binding
-	err := out.fromJSON(v, path)
-	return out, at(path, err)
+	switch x := v.(type) {
+	case json.Number:
+		n, err := strconv.ParseInt(string(x), 10, 64)
+		if err != nil {
+			return out, bad("%s: integer %s out of range", path, x)
+		}
+		out.Int = &n
+	case bool:
+		out.Bool = &x
+	case string:
+		out.Str = &x
+	case map[string]any:
+		m, err := object(v, path, "program")
+		if err != nil {
+			return out, err
+		}
+		name, ok := m["program"].(string)
+		if !ok {
+			return out, bad("%s.program must be a string", path)
+		}
+		out.Program = &name
+	default:
+		return out, bad(
+			"%s: binding must be an integer, boolean, string or program reference", path,
+		)
+	}
+	return out, nil
 }
 
 func readIntOrVar(v any, path string) (IntOrVar, error) {
 	var out IntOrVar
-	err := out.fromJSON(v, path)
-	return out, at(path, err)
+	switch x := v.(type) {
+	case json.Number:
+		n, err := strconv.ParseInt(string(x), 10, 64)
+		if err != nil {
+			return out, bad("%s: integer %s out of range", path, x)
+		}
+		out.Int = &n
+	case string:
+		m := namedVar.FindStringSubmatch(x)
+		if m == nil {
+			return out, bad("%s: %q is not an int variable", path, x)
+		}
+		out.Var = m[1]
+	default:
+		return out, bad("%s must be an integer or an int variable", path)
+	}
+	return out, nil
 }
 
 func readLocking(v any, path string) (Locking, error) {
 	var out Locking
-	err := out.fromJSON(v, path)
-	return out, at(path, err)
+	switch x := v.(type) {
+	case string:
+		out.Script = &Binding{Str: &x}
+	case map[string]any:
+		if len(x) != 1 {
+			return out, bad("%s has exactly one of from and contract", path)
+		}
+		if from, ok := x["from"]; ok {
+			s, ok := from.(string)
+			if !ok {
+				return out, bad("%s.from must be a string", path)
+			}
+			out.From = s
+			return out, nil
+		}
+		c, ok := x["contract"]
+		if !ok {
+			return out, bad("%s has exactly one of from and contract", path)
+		}
+		contract, err := readConstruction(c, child(path, "contract"))
+		if err != nil {
+			return out, err
+		}
+		out.Contract = &contract
+	default:
+		return out, bad("%s must be a string or an object", path)
+	}
+	return out, nil
 }
 
 func readDefinitionRef(v any, path string) (DefinitionRef, error) {
 	var out DefinitionRef
-	err := out.fromJSON(v, path)
-	return out, at(path, err)
+	if m, ok := v.(map[string]any); ok {
+		if _, isRef := m["artifact"]; isRef {
+			if _, err := object(v, path, "artifact"); err != nil {
+				return out, err
+			}
+			id, _ := m["artifact"].(string)
+			if !idHex.MatchString(id) {
+				return out, bad("%s: bad artifact id %v", path, m["artifact"])
+			}
+			out.Artifact = id
+			return out, nil
+		}
+	}
+	d, err := artifact.ParseDefinitionV1(v)
+	if err != nil {
+		return out, err
+	}
+	out.Def = d
+	return out, nil
 }
 
 func readTemplate(v any, path string) (Template, error) {
@@ -391,4 +494,22 @@ func readTrigger(v any, path string) (Trigger, error) {
 	field(r, "expires_after_seconds", &out.ExpiresAfter, required, readInt)
 	field(r, "min_value", &out.MinValue, optional, readInt)
 	return out, r.err
+}
+
+func object(v any, path string, keys ...string) (map[string]any, error) {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil, bad("%s must be an object", path)
+	}
+	for _, k := range keys {
+		if _, ok := m[k]; !ok {
+			return nil, bad("%s misses %q", path, k)
+		}
+	}
+	for _, k := range sortedKeys(m) {
+		if !slices.Contains(keys, k) {
+			return nil, bad("%s has unknown field %q", path, k)
+		}
+	}
+	return m, nil
 }

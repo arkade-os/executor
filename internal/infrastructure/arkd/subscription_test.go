@@ -67,28 +67,6 @@ func TestSubscriptionReopensAShardItsIdNoLongerServes(t *testing.T) {
 	}
 }
 
-func TestToOutput(t *testing.T) {
-	v := clientlib.Vtxo{Script: "aa", Amount: 1, ArkTxid: "ark"}
-	require.False(t, toOutput(v).Spent)
-	require.Empty(t, toOutput(v).SpentBy, "a present vtxo is spent by nothing")
-
-	v.Spent = true
-	require.Equal(t, "ark", toOutput(v).SpentBy)
-	v.SpentBy = "by"
-	require.Equal(t, "ark", toOutput(v).SpentBy, "the ark tx, not its checkpoint")
-	v.SettledBy = "commitment"
-	require.Equal(t, "commitment", toOutput(v).SpentBy, "the batch, not its forfeit")
-	require.Equal(t, "by", toOutput(clientlib.Vtxo{Spent: true, SpentBy: "by"}).SpentBy)
-
-	for _, set := range []func(*clientlib.Vtxo){func(v *clientlib.Vtxo) { v.Swept = true }, func(v *clientlib.Vtxo) { v.Unrolled = true }} {
-		gone := clientlib.Vtxo{Script: "aa"}
-		set(&gone)
-		require.True(t, toOutput(gone).Spent)
-	}
-	require.True(t, toOutput(clientlib.Vtxo{Swept: true}).Swept)
-	require.False(t, toOutput(clientlib.Vtxo{Unrolled: true}).Swept)
-}
-
 func TestScriptEventSpentByFallsBackToItsTxid(t *testing.T) {
 	ev := toScriptEvent(&clientlib.ScriptEventData{
 		Txid:       "tx3",

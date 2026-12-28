@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"math"
 	"os"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/arkade-os/executor/pkg/template/artifact"
 	"github.com/arkade-os/executor/pkg/template/internal/failure"
+	"github.com/arkade-os/executor/pkg/template/internal/jcs"
 )
 
 func TestFixtureIDs(t *testing.T) {
@@ -23,7 +25,7 @@ func TestFixtureIDs(t *testing.T) {
 	require.NoError(t, json.Unmarshal(fixture(t, "ids.json"), &ids))
 	for name, id := range ids {
 		t.Run(name, func(t *testing.T) {
-			doc, err := Decode(fixture(t, name))
+			doc, err := decode(fixture(t, name))
 			require.NoError(t, err)
 			doc.Normalize()
 			b, err := doc.Canonical()
@@ -41,7 +43,7 @@ func TestSpendCanonicalDropsDelegation(t *testing.T) {
 			"schedule": map[string]any{"funds": map[string]any{"min_confirmations": 1}},
 		}
 	})
-	d, err := Decode(delegated)
+	d, err := decode(delegated)
 	require.NoError(t, err)
 	d.Normalize()
 	spend, err := d.SpendCanonical()
@@ -123,7 +125,7 @@ func TestDecodeRejects(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := Decode(edited(t, doc, edit))
+			_, err := decode(edited(t, doc, edit))
 			require.ErrorIs(t, err, failure.ErrInvalidTemplate)
 		})
 	}
@@ -134,7 +136,7 @@ func TestPooledOutputValueIsRefused(t *testing.T) {
 		doc := edited(t, fixture(t, "minimal.json"), func(m map[string]any) {
 			m["outputs"].([]any)[0].(map[string]any)["value"] = map[string]any{"from": from}
 		})
-		_, err := Decode(doc)
+		_, err := decode(doc)
 		require.ErrorIs(t, err, failure.ErrInvalidTemplate, name)
 	}
 }
@@ -143,7 +145,7 @@ func TestInlineDefinitionErrorIsArtifactOnly(t *testing.T) {
 	doc := edited(t, fixture(t, "minimal.json"), func(m map[string]any) {
 		m["inputs"].([]any)[0].(map[string]any)["contract"].(map[string]any)["definition"].(map[string]any)["functions"] = []any{}
 	})
-	_, err := Decode(doc)
+	_, err := decode(doc)
 	require.ErrorIs(t, err, artifact.ErrInvalid)
 	require.NotErrorIs(t, err, failure.ErrInvalidTemplate)
 }
@@ -184,12 +186,20 @@ func TestCanonicalKeepsForms(t *testing.T) {
 
 func canonicalOf(t *testing.T, doc []byte) string {
 	t.Helper()
-	d, err := Decode(doc)
+	d, err := decode(doc)
 	require.NoError(t, err)
 	d.Normalize()
 	b, err := d.Canonical()
 	require.NoError(t, err)
 	return string(b)
+}
+
+func decode(doc []byte) (*Template, error) {
+	v, err := jcs.Decode(doc)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", failure.ErrInvalidTemplate, err)
+	}
+	return DecodeValue(v)
 }
 
 func fixture(t testing.TB, name string) []byte {

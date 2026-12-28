@@ -99,13 +99,31 @@ type notifications struct {
 	wake  chan struct{}
 }
 
+func newClient(rawURL string, times timings) (*client, error) {
+	dial, err := dialer(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	c := &client{dial: dial, times: times, notes: notifications{wake: make(chan struct{}, 1)}}
+	c.ctx, c.cancel = context.WithCancel(context.Background())
+	if err := c.connect(); err != nil {
+		c.cancel()
+		return nil, err
+	}
+	return c, nil
+}
+
 func (e *rpcError) Error() string { return fmt.Sprintf("electrum: %s (code %d)", e.Message, e.Code) }
 
 func (n notification) size() int {
 	return queuedOverhead + len(n.method) + len(n.params)
 }
 
-func (c *client) start() {
+func (c *client) start(
+	onNotify func(method string, params json.RawMessage),
+	onReconnect func(ctx context.Context) error,
+) {
+	c.onNotify, c.onReconnect = onNotify, onReconnect
 	c.wg.Add(2)
 	go c.dispatch()
 	go c.keep()
@@ -214,9 +232,6 @@ func (c *client) keep() {
 func (c *client) reconnect() error {
 	if err := c.connect(); err != nil {
 		return err
-	}
-	if c.onReconnect == nil {
-		return nil
 	}
 	if err := c.onReconnect(c.ctx); err != nil {
 		c.reset()
@@ -418,21 +433,6 @@ func (q *notifications) pop(ctx context.Context) (notification, bool) {
 			return notification{}, false
 		}
 	}
-}
-
-// newClient dials the server; start runs it once the hooks are set.
-func newClient(rawURL string, times timings) (*client, error) {
-	dial, err := dialer(rawURL)
-	if err != nil {
-		return nil, err
-	}
-	c := &client{dial: dial, times: times, notes: notifications{wake: make(chan struct{}, 1)}}
-	c.ctx, c.cancel = context.WithCancel(context.Background())
-	if err := c.connect(); err != nil {
-		c.cancel()
-		return nil, err
-	}
-	return c, nil
 }
 
 func dialer(rawURL string) (func(context.Context) (net.Conn, error), error) {

@@ -1,7 +1,6 @@
 package v1
 
 import (
-	"bytes"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -210,8 +209,6 @@ func requireBalanced(t *testing.T, inst *Instance, a *allocation, src []*model.S
 	require.Equal(t, in, out)
 }
 
-func assetID(n int) []byte { return bytes.Repeat([]byte{byte(n)}, 34) }
-
 // mixedPayment is an intent paying 25,000 on chain from funds, the rest back to funds' script with
 // every asset.
 func mixedPayment(
@@ -239,13 +236,6 @@ func noAssetRoute(
 		delete(m["outputs"].([]any)[0].(map[string]any), "assets")
 	})
 	return instanceOf(t, doc, coin(t, amount, assets...))
-}
-
-func coin(t *testing.T, amount uint64, assets ...model.Asset) *model.Source {
-	t.Helper()
-	src := sourceWith(t, int64(amount))
-	src.Assets = assets
-	return src
 }
 
 // instanceOf moves sources to its input contracts' scripts, owned by testKey 2.

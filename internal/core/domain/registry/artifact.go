@@ -20,7 +20,7 @@ type ArtifactRepository interface {
 	Add(ctx context.Context, a *Artifact) error
 	Get(ctx context.Context, id string) (*Artifact, error)
 	Count(ctx context.Context) (int64, error)
-	// List returns every artifact without its document, newest first.
+	// List returns every artifact, newest first.
 	List(ctx context.Context) ([]Artifact, error)
 	// Delete fails with ErrArtifactInUse while a template references the artifact.
 	Delete(ctx context.Context, id string) error

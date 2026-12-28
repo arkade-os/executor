@@ -200,26 +200,51 @@ func TestDueAtWaitsForTimestampLocktime(t *testing.T) {
 
 func TestBuildSetsLocktime(t *testing.T) {
 	fixtures := []struct {
-		name string
-		doc  []byte
+		name      string
+		doc       []byte
+		variables map[string][]byte
+		locktime  uint32
+		sequence  uint32
 	}{
-		{name: "virtual", doc: []byte(releaseDoc)},
-		{name: "proof", doc: edited(t, []byte(releaseDoc), releaseProof)},
+		{
+			name: "virtual", doc: []byte(releaseDoc), locktime: 200,
+			sequence: wire.MaxTxInSequenceNum - 1,
+		},
+		{
+			name: "proof", doc: edited(t, []byte(releaseDoc), releaseProof), locktime: 200,
+			sequence: wire.MaxTxInSequenceNum - 1,
+		},
+		{
+			name: "onchain, stated by variables",
+			doc: edited(t, []byte(releaseDoc), func(m map[string]any) {
+				m["type"] = "onchain"
+				vars := m["variables"].(map[string]any)
+				vars["after"], vars["wait"] = "int", "int"
+				m["locktime"] = "<after>"
+				m["inputs"].([]any)[0].(map[string]any)["sequence"] = "<wait>"
+				m["fees"] = map[string]any{"from": "coin", "max": 1000}
+			}),
+			variables: map[string][]byte{"after": asm.ScriptNum(300), "wait": asm.ScriptNum(144)},
+			locktime:  300, sequence: 144,
+		},
 	}
 	for _, f := range fixtures {
 		t.Run(f.name, func(t *testing.T) {
 			tmpl := parseDoc(t, f.doc)
-			src := sourceWith(t, 100_000)
-			lockTo(src, releaseWatch(t, tmpl, 200).PkScript(0))
 			c := releaseContext(t, 200)
+			maps.Copy(c.Variables, f.variables)
+			watch, err := tmpl.Instantiate(c)
+			require.NoError(t, err)
+			src := sourceWith(t, 100_000)
+			lockTo(src, watch.PkScript(0))
 			c.Sources = []*model.Source{src}
 			inst, err := tmpl.Instantiate(c)
 			require.NoError(t, err)
 
-			act, err := inst.Build([]*model.Source{src}, model.Fee{Dust: 330})
+			act, err := inst.Build([]*model.Source{src}, model.Fee{Dust: 330, Onchain: onchainFee})
 			require.NoError(t, err)
-			require.EqualValues(t, 200, act.Tx.UnsignedTx.LockTime)
-			require.Equal(t, uint32(wire.MaxTxInSequenceNum-1), act.Tx.UnsignedTx.TxIn[0].Sequence)
+			require.Equal(t, f.locktime, act.Tx.UnsignedTx.LockTime)
+			require.Equal(t, f.sequence, act.Tx.UnsignedTx.TxIn[0].Sequence)
 		})
 	}
 }

@@ -305,7 +305,7 @@ func TestRenewalCovenant(t *testing.T) {
 			assetsElsewhere := tamper{
 				"assets missing", func(c *intentCheck) { moveAssets(t, c.tx, 1) }, "source assets",
 			}
-			for _, tp := range append(intentTampers(t, 0), assetsElsewhere) {
+			for _, tp := range append(intentTampers(0), assetsElsewhere) {
 				require.ErrorContains(
 					t, runIntent(t, act, sources, 0, tp.edit), tp.reason, tp.name,
 				)
@@ -349,7 +349,7 @@ func TestBoardingCovenant(t *testing.T) {
 				t, runIntent(t, board.act, board.sources, 0, cut(1001)), "false stack entry",
 				"below input - max_fee",
 			)
-			for _, tp := range intentTampers(t, 0) {
+			for _, tp := range intentTampers(0) {
 				switch tp.name {
 				case "too early":
 					continue // an on-chain coin has no expiry
@@ -506,22 +506,15 @@ func TestVHTLCClaimCovenant(t *testing.T) {
 	act, err := inst.Build([]*model.Source{htlc}, model.Fee{Dust: 330})
 	require.NoError(t, err)
 
-	claim := func(edit func(*wire.TxOut)) error {
-		tx := act.Tx.UnsignedTx.Copy()
-		if edit != nil {
-			edit(tx.TxOut[0])
-		}
-		ptx := *act.Tx
-		ptx.UnsignedTx = tx
-		f := prevouts{
-			outs: map[wire.OutPoint]*wire.TxOut{htlc.Outpoint: act.Tx.Inputs[0].WitnessUtxo},
-			txs:  map[wire.OutPoint]*wire.MsgTx{htlc.Outpoint: htlc.Tx},
-		}
-		return execute(t, &ptx, f, 0)
-	}
-	require.NoError(t, claim(nil))
-	require.Error(t, claim(func(o *wire.TxOut) { o.PkScript = otherScript }), "another program")
-	require.Error(t, claim(func(o *wire.TxOut) { o.Value-- }), "one satoshi less")
+	require.NoError(t, spendEdited(t, act, htlc, nil))
+	require.Error(
+		t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) { tx.TxOut[0].PkScript = otherScript }),
+		"another program",
+	)
+	require.Error(
+		t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) { tx.TxOut[0].Value-- }),
+		"one satoshi less",
+	)
 }
 
 func TestHTLCCovenant(t *testing.T) {
@@ -733,25 +726,18 @@ func TestNonInteractiveClaimCovenant(t *testing.T) {
 	act, err := inst.Build([]*model.Source{htlc}, model.Fee{Dust: 330})
 	require.NoError(t, err)
 
-	claim := func(edit func(*wire.TxOut)) error {
-		tx := act.Tx.UnsignedTx.Copy()
-		if edit != nil {
-			edit(tx.TxOut[0])
-		}
-		ptx := *act.Tx
-		ptx.UnsignedTx = tx
-		f := prevouts{
-			outs: map[wire.OutPoint]*wire.TxOut{htlc.Outpoint: act.Tx.Inputs[0].WitnessUtxo},
-			txs:  map[wire.OutPoint]*wire.MsgTx{htlc.Outpoint: htlc.Tx},
-		}
-		return execute(t, &ptx, f, 0)
-	}
-	require.NoError(t, claim(nil))
+	require.NoError(t, spendEdited(t, act, htlc, nil))
 	require.Equal(
 		t, "5120"+v.ReceiverProgram, hex.EncodeToString(act.Tx.UnsignedTx.TxOut[0].PkScript),
 	)
-	require.Error(t, claim(func(o *wire.TxOut) { o.PkScript = otherScript }), "another program")
-	require.Error(t, claim(func(o *wire.TxOut) { o.Value-- }), "less than the input")
+	require.Error(
+		t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) { tx.TxOut[0].PkScript = otherScript }),
+		"another program",
+	)
+	require.Error(
+		t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) { tx.TxOut[0].Value-- }),
+		"less than the input",
+	)
 }
 
 func TestNonInteractiveClaimTerms(t *testing.T) {
@@ -1065,31 +1051,6 @@ func spendEdited(
 	}, 0)
 }
 
-func artifacts(t testing.TB) map[string][]byte {
-	t.Helper()
-	var paths []string
-	for _, dir := range []string{
-		filepath.Join("..", "..", "..", "testdata"),
-		filepath.Join("..", "..", "..", "..", "..", "templates", "emulator"),
-		filepath.Join("..", "..", "..", "..", "..", "templates", "compiler-0.2"),
-		filepath.Join("..", "..", "..", "..", "..", "templates"),
-	} {
-		found, err := filepath.Glob(filepath.Join(dir, "artifacts", "*.json"))
-		require.NoError(t, err)
-		paths = append(paths, found...)
-	}
-	docs := map[string][]byte{}
-	for _, p := range paths {
-		doc, err := os.ReadFile(p)
-		require.NoError(t, err)
-		// some documents are invalid on purpose
-		if a, err := ParseArtifact(doc); err == nil {
-			docs[a.ID] = doc
-		}
-	}
-	return docs
-}
-
 type boundInstance struct {
 	inst    *Instance
 	sources []*model.Source
@@ -1197,7 +1158,7 @@ type tamper struct {
 }
 
 // intentTampers break the checks of the default covenants on output out.
-func intentTampers(t *testing.T, out int) []tamper {
+func intentTampers(out int) []tamper {
 	return []tamper{
 		{
 			"script", func(c *intentCheck) { c.tx.TxOut[out].PkScript = otherScript },

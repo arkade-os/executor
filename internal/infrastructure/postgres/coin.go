@@ -6,18 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"strings"
 	"time"
 
 	arklib "github.com/arkade-os/arkd/pkg/ark-lib"
 	"github.com/arkade-os/executor/internal/core/domain/delegation"
 	"github.com/arkade-os/executor/internal/infrastructure/postgres/sqlc/queries"
-)
-
-const (
-	candidatesPerInput  = 4
-	tuplesPerDelegation = 16
 )
 
 type CoinRepository struct{ db *DB }
@@ -144,20 +138,6 @@ func (r *CoinRepository) Upcoming(
 	return everyTuple(toCoins(rows), limit), nil
 }
 
-func (r *CoinRepository) activeBackoffs(
-	ctx context.Context, now time.Time,
-) (map[string]bool, error) {
-	rows, err := r.db.querier.ListActiveBackoffs(ctx, now)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]bool, len(rows))
-	for _, row := range rows {
-		out[backoffKey(row.DelegationID, row.Coins)] = true
-	}
-	return out, nil
-}
-
 func (r *CoinRepository) Backoff(
 	ctx context.Context, delegationID int64, coins []string, until time.Time,
 ) error {
@@ -223,10 +203,8 @@ func (r *CoinRepository) Watched(
 			byKey[key] = w
 		}
 		w.Claims = append(w.Claims, delegation.Claim{
-			DelegationID: row.DelegationID, Input: int(row.Input), Onchain: row.Onchain,
-			Spawned: row.Spawned, Locktime: arklib.AbsoluteLocktime(row.Locktime),
-			Address: row.Address, Sequence: uint32(row.Sequence),
-			TxLocktime: uint32(row.TxLocktime),
+			DelegationID: row.DelegationID, Input: int(row.Input), Spawned: row.Spawned,
+			Locktime: arklib.AbsoluteLocktime(row.Locktime), TxLocktime: uint32(row.TxLocktime),
 		})
 	}
 	for _, c := range toCoins(coins) {
@@ -258,6 +236,20 @@ func (r *CoinRepository) Scripts(ctx context.Context, onchain bool) ([]string, e
 	return r.db.querier.ListWatchedScripts(ctx, onchain)
 }
 
+func (r *CoinRepository) activeBackoffs(
+	ctx context.Context, now time.Time,
+) (map[string]bool, error) {
+	rows, err := r.db.querier.ListActiveBackoffs(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		out[backoffKey(row.DelegationID, row.Coins)] = true
+	}
+	return out, nil
+}
+
 func toCoins(rows []queries.Coin) []delegation.Coin {
 	out := make([]delegation.Coin, 0, len(rows))
 	for _, row := range rows {
@@ -279,17 +271,10 @@ func toCoins(rows []queries.Coin) []delegation.Coin {
 			Onchain:       row.Onchain,
 			Height:        row.Height,
 			Confirmations: int(row.Confirmations),
-			ConfirmedMTP:  utcTime(row.ConfirmedMtp),
+			ConfirmedMTP:  row.ConfirmedMtp.Time.UTC(),
 		})
 	}
 	return out
-}
-
-func utcTime(t sql.NullTime) time.Time {
-	if !t.Valid {
-		return time.Time{}
-	}
-	return t.Time.UTC()
 }
 
 func scriptKey(script string, onchain bool) string {
@@ -297,132 +282,6 @@ func scriptKey(script string, onchain bool) string {
 		return script + ":1"
 	}
 	return script + ":0"
-}
-
-func backoffKey(delegationID int64, coins []string) string {
-	return fmt.Sprintf("%d\x00%s", delegationID, strings.Join(coins, "\x00"))
-}
-
-func pickTuples(coins []delegation.Coin, blocked map[string]bool, limit int) [][]delegation.Coin {
-	if limit <= 0 || len(coins) == 0 {
-		return nil
-	}
-	var out [][]delegation.Coin
-	for _, g := range groupByInput(coins, candidatesPerInput) {
-		tuple := firstTuple(g.id, g.slots, blocked)
-		if tuple == nil {
-			continue
-		}
-		out = append(out, tuple)
-		if len(out) == limit {
-			break
-		}
-	}
-	return out
-}
-
-func everyTuple(coins []delegation.Coin, limit int) [][]delegation.Coin {
-	var out [][]delegation.Coin
-	for _, g := range groupByInput(coins, limit) {
-		tuples := len(g.slots[0])
-		for _, slot := range g.slots {
-			slices.SortStableFunc(
-				slot, func(a, b delegation.Coin) int { return a.Due.Compare(b.Due) },
-			)
-			tuples = min(tuples, len(slot))
-		}
-		for n := range tuples {
-			tuple := make([]delegation.Coin, len(g.slots))
-			for i, slot := range g.slots {
-				tuple[i] = slot[n]
-			}
-			if !feasibleTuple(tuple) {
-				continue
-			}
-			out = append(out, tuple)
-			if len(out) == limit {
-				return out
-			}
-		}
-	}
-	return out
-}
-
-type inputSlots struct {
-	id    int64
-	slots [][]delegation.Coin
-}
-
-func groupByInput(coins []delegation.Coin, perInput int) []inputSlots {
-	var groups []inputSlots
-	index := map[int64]int{}
-	for _, c := range coins {
-		i, ok := index[c.DelegationID]
-		if !ok {
-			i = len(groups)
-			index[c.DelegationID] = i
-			groups = append(groups, inputSlots{id: c.DelegationID})
-		}
-		g := &groups[i]
-		for len(g.slots) <= c.Input {
-			g.slots = append(g.slots, nil)
-		}
-		if len(g.slots[c.Input]) < perInput {
-			g.slots[c.Input] = append(g.slots[c.Input], c)
-		}
-	}
-	return groups
-}
-
-func firstTuple(id int64, slots [][]delegation.Coin, blocked map[string]bool) []delegation.Coin {
-	if len(slots) == 0 {
-		return nil
-	}
-	for _, slot := range slots {
-		if len(slot) == 0 {
-			return nil
-		}
-	}
-	idx := make([]int, len(slots))
-	for n := 0; n < tuplesPerDelegation; n++ {
-		tuple := make([]delegation.Coin, len(slots))
-		ops := make([]string, len(slots))
-		for i, slot := range slots {
-			tuple[i] = slot[idx[i]]
-			ops[i] = tuple[i].Outpoint
-		}
-		if !blocked[backoffKey(id, ops)] && feasibleTuple(tuple) {
-			return tuple
-		}
-		k := len(idx) - 1
-		for k >= 0 {
-			idx[k]++
-			if idx[k] < len(slots[k]) {
-				break
-			}
-			idx[k] = 0
-			k--
-		}
-		if k < 0 {
-			return nil
-		}
-	}
-	return nil
-}
-
-func feasibleTuple(coins []delegation.Coin) bool {
-	var due time.Time
-	for _, c := range coins {
-		if c.Due.After(due) {
-			due = c.Due
-		}
-	}
-	for _, c := range coins {
-		if !c.Onchain && !c.ExpiresAt.IsZero() && !c.ExpiresAt.After(due) {
-			return false
-		}
-	}
-	return true
 }
 
 func nullTime(t time.Time) sql.NullTime { return sql.NullTime{Time: t, Valid: !t.IsZero()} }

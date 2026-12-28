@@ -199,50 +199,38 @@ func (s *Service) ListDelegations(
 	return s.delegations.List(ctx, f)
 }
 
-func (s *Service) ExpireDelegations(ctx context.Context, now time.Time) (int, error) {
+func (s *Service) ExpireDelegations(ctx context.Context, now time.Time) error {
 	expired, err := s.delegations.Expire(ctx, now)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	if len(expired) > 0 {
-		log.WithField("count", len(expired)).Info("delegations expired")
-	}
-	for _, d := range expired {
-		s.notify(d)
-	}
-	count := len(expired)
+	s.announceExpired("delegations expired", expired)
 	if s.limits.IdleExpiry > 0 {
 		idle, err := s.delegations.ExpireIdle(ctx, now.Add(-s.limits.IdleExpiry), idleExpiryBatch)
 		if err != nil {
-			return count, err
+			return err
 		}
-		if len(idle) > 0 {
-			log.WithField("count", len(idle)).Info("idle delegations expired")
-		}
-		for _, d := range idle {
-			s.notify(d)
-		}
-		count += len(idle)
+		s.announceExpired("idle delegations expired", idle)
 	}
 	if s.limits.PruneAfter > 0 {
 		pruned, err := s.delegations.Prune(ctx, now.Add(-s.limits.PruneAfter))
 		if err != nil {
-			return count, err
+			return err
 		}
 		if pruned > 0 {
 			log.WithField("count", pruned).Info("spawned delegations pruned")
 		}
-	}
-	if s.limits.PruneAfter > 0 && s.limits.IdleExpiry > 0 {
-		pruned, err := s.delegations.PruneIdle(ctx, now.Add(-s.limits.PruneAfter))
-		if err != nil {
-			return count, err
+		if s.limits.IdleExpiry > 0 {
+			pruned, err := s.delegations.PruneIdle(ctx, now.Add(-s.limits.PruneAfter))
+			if err != nil {
+				return err
+			}
+			if pruned > 0 {
+				log.WithField("count", pruned).Info("idle delegations pruned")
+			}
 		}
-		if pruned > 0 {
-			log.WithField("count", pruned).Info("idle delegations pruned")
-		}
 	}
-	return count, nil
+	return nil
 }
 
 // Start runs ExpireDelegations every ExpiryInterval and follows arkd's transactions while a stream
@@ -257,7 +245,7 @@ func (s *Service) Start(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case now := <-ticker.C:
-				if _, err := s.ExpireDelegations(ctx, now); err != nil && ctx.Err() == nil {
+				if err := s.ExpireDelegations(ctx, now); err != nil && ctx.Err() == nil {
 					log.WithError(err).Error("expire delegations")
 				}
 			}
@@ -399,6 +387,15 @@ func (s *Service) transition(
 	log.WithField("id", id).Info("delegation " + verb)
 	s.notify(*d)
 	return nil
+}
+
+func (s *Service) announceExpired(msg string, expired []delegation.Delegation) {
+	if len(expired) > 0 {
+		log.WithField("count", len(expired)).Info(msg)
+	}
+	for _, d := range expired {
+		s.notify(d)
+	}
 }
 
 func (s *Service) notify(d delegation.Delegation) {

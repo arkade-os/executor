@@ -70,7 +70,7 @@ func TestRegisterDelegationWithExpiry(t *testing.T) {
 }
 
 func TestRegisterDelegationErrors(t *testing.T) {
-	h := testHandlerWithLimits(t, 10, delegationapp.Limits{MaxDelegations: 1})
+	h, _, _ := testHandlerAndStores(t, 10, delegationapp.Limits{MaxDelegations: 1})
 	_, err := h.RegisterDelegation(t.Context(), &executorv1.RegisterDelegationRequest{})
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
 	_, err = h.RegisterDelegation(
@@ -115,7 +115,7 @@ func TestRegisterDelegationErrors(t *testing.T) {
 }
 
 func TestGetDelegationListsCoins(t *testing.T) {
-	h, coins := testHandlerAndCoins(
+	h, coins, _ := testHandlerAndStores(
 		t, 10, delegationapp.Limits{MinDelegationExpiry: 24 * time.Hour},
 	)
 	id := registerDefault(t, h)

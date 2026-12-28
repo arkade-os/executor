@@ -42,7 +42,7 @@ func TestRegisterArtifactOverREST(t *testing.T) {
 }
 
 func TestRegisterArtifactRefused(t *testing.T) {
-	d := Start(t, func(c *config.Config) { c.MaxArtifacts = 1 })
+	d := Start(t, func(c *config.Config) { c.Registry.MaxArtifacts = 1 })
 	doc := artifactDocument(t)
 
 	code, body := post(

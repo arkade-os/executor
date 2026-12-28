@@ -35,8 +35,7 @@ type TemplateRepository interface {
 	AddOrUpdate(ctx context.Context, t *Template) error
 	Get(ctx context.Context, id string) (*Template, error)
 	Count(ctx context.Context) (int64, error)
-	// List returns the templates with status, all of them when status is empty, newest first and
-	// without documents.
+	// List returns the templates with status, all of them when status is empty, newest first.
 	List(ctx context.Context, status string) ([]Template, error)
 	// Delete fails with ErrTemplateInUse while a delegation of any status references the template.
 	Delete(ctx context.Context, id string) error

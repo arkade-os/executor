@@ -1,6 +1,7 @@
 package delegation
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"fmt"
@@ -116,14 +117,22 @@ func Spawn(p SpawnParams) (*Delegation, error) {
 	expiresAt := p.Now.Add(p.Template.Triggers()[0].TTL())
 	w.ExpiresAt = &expiresAt
 	slot := p.Template.Triggers()[0].Input()
-	candidates := p.Signers.Candidates(p.Template.NamesEmulatorKey())
-	return w.resolve(p.Stream.ID, candidates, func(d *Delegation) error {
-		if slot < 0 || slot >= len(d.Inputs) {
-			return fmt.Errorf("%w: it locks no input %d", ErrIneligible, slot)
+	var unbuilt, unlocked error
+	for _, keys := range p.Signers.Candidates(p.Template.NamesEmulatorKey()) {
+		d, err := w.build(keys)
+		if err != nil {
+			unbuilt = cmp.Or(unbuilt, err)
+			continue
 		}
-		if d.Inputs[slot].Script != hex.EncodeToString(p.Output) {
-			return fmt.Errorf("%w: it locks %s", ErrIneligible, d.Inputs[slot].Script)
+		if err := d.locks(slot, p.Output); err != nil {
+			unlocked = cmp.Or(unlocked, err)
+			continue
 		}
-		return nil
-	})
+		if !p.Signers.Accepts(keys, p.Template.Type(), p.Now) {
+			return nil, ErrSignerDeprecated
+		}
+		d.StreamID = p.Stream.ID
+		return d, nil
+	}
+	return nil, cmp.Or(unlocked, unbuilt)
 }

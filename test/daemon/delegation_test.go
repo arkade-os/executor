@@ -4,7 +4,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
-	"os"
 	"testing"
 	"time"
 
@@ -76,7 +75,7 @@ func TestRegisterDelegationOverREST(t *testing.T) {
 }
 
 func TestRegisterDelegationRefused(t *testing.T) {
-	d := Start(t, func(c *config.Config) { c.MaxDelegations = 1 })
+	d := Start(t, func(c *config.Config) { c.Delegations.MaxDelegations = 1 })
 	_, templateID := registerRenewal(t, d)
 	register := func(id string, variables map[string]string, expiresAt int64) (int, []byte) {
 		return post(
@@ -96,7 +95,7 @@ func TestRegisterDelegationRefused(t *testing.T) {
 	)
 	require.Equal(t, http.StatusOK, code, string(body))
 
-	release := registerFixture(t, d, "delegate_release.json")
+	release := registerDoc(t, d, fixture(t, "delegate_release.json"))
 	code, body = register(release, nil, 0)
 	require.Equal(t, http.StatusPreconditionFailed, code, string(body))
 	_, err := d.Client.RegisterDelegation(
@@ -153,7 +152,7 @@ func TestRegisterDelegationMakesRoomAtTheCap(t *testing.T) {
 }
 
 func TestRegisterDelegationCapsItsVariables(t *testing.T) {
-	d := Start(t, func(c *config.Config) { c.MaxVariablesBytes = 16 })
+	d := Start(t, func(c *config.Config) { c.Delegations.MaxVariablesBytes = 16 })
 	_, templateID := registerRenewal(t, d)
 	code, body := post(
 		t, d.RestURL+"/v1/delegation",
@@ -238,7 +237,10 @@ func TestCancelThenResumeDelegation(t *testing.T) {
 func TestExpireAndListDelegations(t *testing.T) {
 	d := Start(
 		t,
-		func(c *config.Config) { c.MinDelegationExpiry, c.ExpiryInterval = 0, 100*time.Millisecond },
+		func(c *config.Config) {
+			c.Delegations.MinDelegationExpiry = 0
+			c.Delegations.ExpiryInterval = 100 * time.Millisecond
+		},
 	)
 	_, templateID := registerRenewal(t, d)
 	code, body := post(t, d.RestURL+"/v1/delegation", map[string]any{
@@ -353,15 +355,6 @@ func decodeDelegation(t *testing.T, body []byte) delegation {
 	}
 	require.NoError(t, json.Unmarshal(body, &resp))
 	return resp.Delegation
-}
-
-func registerFixture(t *testing.T, d *Daemon, name string) string {
-	t.Helper()
-	doc, err := os.ReadFile("../../pkg/template/testdata/" + name)
-	require.NoError(t, err)
-	code, body := post(t, d.AdminURL+"/v1/template", map[string]string{"document": string(doc)})
-	require.Equal(t, http.StatusOK, code, string(body))
-	return decodeTemplate(t, body).ID
 }
 
 func renewalVariables(t *testing.T) map[string]string {

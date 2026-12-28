@@ -7,13 +7,12 @@ import (
 	"github.com/arkade-os/executor/pkg/template/internal/failure"
 )
 
-func (i *Instance) resolve(b byteTemplate, d *draft, input int) ([]byte, error) {
-	lookup := func(n string) (asm.Value, error) { return i.lookup(n, d) }
+func (i *Instance) resolve(b byteTemplate, d *draft, slot int) ([]byte, error) {
 	out := []byte{}
 	for _, p := range b {
 		switch {
 		case p.name != "":
-			v, err := lookup(p.name)
+			v, err := i.lookup(p.name)
 			if err != nil {
 				return nil, err
 			}
@@ -26,7 +25,7 @@ func (i *Instance) resolve(b byteTemplate, d *draft, input int) ([]byte, error) 
 			}
 			out = append(out, ct.PkScript[2:]...)
 		case p.expr != nil:
-			r, err := d.eval(p.expr, input, lookup)
+			r, err := d.eval(p.expr, d.index(slot), i.lookup)
 			if err != nil {
 				return nil, err
 			}
@@ -38,7 +37,7 @@ func (i *Instance) resolve(b byteTemplate, d *draft, input int) ([]byte, error) 
 	return out, nil
 }
 
-func (i *Instance) lookup(n string, _ *draft) (asm.Value, error) {
+func (i *Instance) lookup(n string) (asm.Value, error) {
 	typ, ok := i.tmpl.variables[n]
 	if !ok {
 		return asm.Value{}, fmt.Errorf("%w: unknown name %q", failure.ErrInvalidTemplate, n)

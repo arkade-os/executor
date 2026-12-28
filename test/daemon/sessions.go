@@ -25,7 +25,10 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-var batchExpiry = arklib.RelativeLocktime{Type: arklib.LocktimeTypeSecond, Value: 1024}
+var (
+	batchExpiry = arklib.RelativeLocktime{Type: arklib.LocktimeTypeSecond, Value: 1024}
+	forfeitKey  = newKey(2)
+)
 
 type registered struct {
 	id        string
@@ -41,15 +44,25 @@ type boardingInput struct {
 }
 
 type batch struct {
-	id        string
-	selected  []*registered
-	confirmed map[string]bool
-	nonces    map[string]tree.TreeNonces
-	sigs      map[string]tree.TreePartialSigs
-	forfeits  map[string]int
-	boardings map[string]bool
-	boarding  int
-	signed    int
+	id                string
+	selected          []*registered
+	confirmed         map[string]bool
+	nonces            map[string]tree.TreeNonces
+	sigs              map[string]tree.TreePartialSigs
+	forfeits          map[string]int
+	boardings         map[string]bool
+	boardingIntents   int
+	signedCommitments int
+}
+
+type commitment struct {
+	tx            *wire.MsgTx
+	raw           string
+	sweepRoot     []byte
+	batchAmount   int64
+	vtxoTree      *tree.TxTree
+	connectorTree *tree.TxTree
+	cosigners     map[string]*btcec.PublicKey
 }
 
 // Sessions stand in for arkd's: every duration it takes the oldest registered intents, up to a cap,
@@ -74,6 +87,13 @@ type sessions struct {
 	blamed                               string
 	dropAfter                            bool
 	crashAtRegistration, crashAtForfeits bool
+}
+
+func newSessions() sessions {
+	return sessions{
+		duration: 2 * time.Second, cap: 128, lifetime: 30 * 24 * time.Hour,
+		events: map[int]chan ports.BatchEvent{},
+	}
 }
 
 // WithVtxoLifetime is how long the vtxos a batch creates live.
@@ -228,7 +248,7 @@ func (a *ark) SubmitSignedForfeitTxs(
 				codes.InvalidArgument, "no boarding input of the commitment tx carries its leaf",
 			)
 		}
-		b.signed++
+		b.signedCommitments++
 	}
 	for _, raw := range forfeits {
 		ptx, err := psbt.NewFromRawBytes(strings.NewReader(raw), true)
@@ -476,34 +496,89 @@ func (a *ark) take() *batch {
 func (a *ark) settle(
 	ctx context.Context, b *batch, taking []*registered, duration time.Duration,
 ) error {
-	forfeitKey := newKey(2).PubKey()
-	forfeitScript, err := txscript.PayToTaprootScript(forfeitKey)
+	a.mu.Lock()
+	b.boardings = map[string]bool{}
+	for _, r := range taking {
+		for _, d := range r.boardings {
+			b.boardings[d.outpoint.String()] = true
+		}
+		if len(r.boardings) > 0 {
+			b.boardingIntents++
+		}
+	}
+	a.mu.Unlock()
+	c, err := a.buildCommitment(b, taking)
 	if err != nil {
 		return err
 	}
-	sweepRoot, err := sweepTapTreeRoot(forfeitKey, batchExpiry)
-	if err != nil {
+	if err := a.signTree(ctx, b, c, duration); err != nil {
 		return err
+	}
+
+	a.pause()
+	assigned := map[string]*psbt.Packet{}
+	if c.connectorTree != nil {
+		connectors := c.connectorTree.Leaves()
+		for _, r := range taking {
+			for _, op := range r.outpoints {
+				assigned[op] = connectors[len(assigned)]
+			}
+		}
+	}
+	a.emit(
+		ports.BatchFinalization{
+			ID: b.id, CommitmentTx: c.raw, ConnectorTree: c.connectorTree, Connectors: assigned,
+		},
+	)
+	owed := func() bool {
+		if b.signedCommitments < b.boardingIntents {
+			return false
+		}
+		for _, r := range taking {
+			for _, op := range r.outpoints {
+				if b.forfeits[op] == 0 {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	if !a.until(ctx, duration, owed) {
+		return fmt.Errorf("missing forfeits")
+	}
+	txid := c.tx.TxHash().String()
+	a.mu.Lock()
+	if a.sessions.dropAfter {
+		a.mu.Unlock()
+		return fmt.Errorf("batch failed after the forfeits")
+	}
+	a.sessions.commits = append(a.sessions.commits, txid)
+	a.mu.Unlock()
+	a.pause()
+	a.emit(ports.BatchFinalized{ID: b.id, CommitmentTxid: txid})
+	a.until(ctx, time.Hour, func() bool { return !a.sessions.held })
+	a.chain.Keep(c.tx)
+	a.land(txid, taking, c.vtxoTree)
+	return nil
+}
+
+func (a *ark) buildCommitment(b *batch, taking []*registered) (*commitment, error) {
+	forfeitScript, err := txscript.PayToTaprootScript(forfeitKey.PubKey())
+	if err != nil {
+		return nil, err
+	}
+	sweepRoot, err := sweepTapTreeRoot(forfeitKey.PubKey(), batchExpiry)
+	if err != nil {
+		return nil, err
 	}
 	operatorKey := hex.EncodeToString(a.operator.PubKey().SerializeCompressed())
 	var leaves []tree.Leaf
 	var boardings []boardingInput
 	vtxos := 0
 	cosigners := map[string]*btcec.PublicKey{}
-	a.mu.Lock()
-	b.boardings = map[string]bool{}
-	a.mu.Unlock()
 	for _, r := range taking {
 		vtxos += len(r.outpoints)
 		boardings = append(boardings, r.boardings...)
-		a.mu.Lock()
-		for _, d := range r.boardings {
-			b.boardings[d.outpoint.String()] = true
-		}
-		if len(r.boardings) > 0 {
-			b.boarding++
-		}
-		a.mu.Unlock()
 		for _, out := range r.outputs {
 			leaves = append(leaves, tree.Leaf{
 				Outputs: []tree.LeafOutput{
@@ -515,10 +590,10 @@ func (a *ark) settle(
 		for _, c := range r.cosigners {
 			raw, err := hex.DecodeString(c)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if cosigners[c], err = btcec.ParsePubKey(raw); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
@@ -528,12 +603,14 @@ func (a *ark) settle(
 			Outputs: []tree.LeafOutput{
 				{Amount: 330, Script: hex.EncodeToString(forfeitScript)},
 			},
-			CosignersPublicKeys: []string{hex.EncodeToString(forfeitKey.SerializeCompressed())},
+			CosignersPublicKeys: []string{
+				hex.EncodeToString(forfeitKey.PubKey().SerializeCompressed()),
+			},
 		}
 	}
 	batchScript, batchAmount, err := tree.BuildBatchOutput(leaves, sweepRoot)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	tx := wire.NewMsgTx(3)
 	tx.AddTxIn(wire.NewTxIn(&wire.OutPoint{Hash: [32]byte{byte(len(b.id))}, Index: 7}, nil, nil))
@@ -547,43 +624,50 @@ func (a *ark) settle(
 		if connectorScript, connectorAmount, err = tree.BuildConnectorOutput(
 			connectorLeaves,
 		); err != nil {
-			return err
+			return nil, err
 		}
 		tx.AddTxOut(wire.NewTxOut(connectorAmount, connectorScript))
 	}
-	commitment, err := psbt.NewFromUnsignedTx(tx)
+	unsigned, err := psbt.NewFromUnsignedTx(tx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	commitment.Inputs[0].WitnessUtxo = wire.NewTxOut(batchAmount+connectorAmount, forfeitScript)
+	unsigned.Inputs[0].WitnessUtxo = wire.NewTxOut(batchAmount+connectorAmount, forfeitScript)
 	for i, d := range boardings {
-		commitment.Inputs[i+1].WitnessUtxo = d.prevOut
+		unsigned.Inputs[i+1].WitnessUtxo = d.prevOut
 	}
-	rawCommitment, err := commitment.B64Encode()
+	raw, err := unsigned.B64Encode()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	txid := tx.TxHash()
 	vtxoTree, err := tree.BuildVtxoTree(
 		&wire.OutPoint{Hash: txid, Index: 0}, leaves, sweepRoot, batchExpiry,
 	)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var connectorTree *tree.TxTree
 	if vtxos > 0 {
 		if connectorTree, err = tree.BuildConnectorTree(
 			&wire.OutPoint{Hash: txid, Index: 1}, connectorLeaves,
 		); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	coordinator, err := tree.NewTreeCoordinatorSession(sweepRoot, batchAmount, vtxoTree)
+	return &commitment{
+		tx: tx, raw: raw, sweepRoot: sweepRoot, batchAmount: batchAmount, vtxoTree: vtxoTree,
+		connectorTree: connectorTree, cosigners: cosigners,
+	}, nil
+}
+
+func (a *ark) signTree(ctx context.Context, b *batch, c *commitment, duration time.Duration) error {
+	coordinator, err := tree.NewTreeCoordinatorSession(c.sweepRoot, c.batchAmount, c.vtxoTree)
 	if err != nil {
 		return err
 	}
 	operator := tree.NewTreeSignerSession(a.operator)
-	if err := operator.Init(sweepRoot, batchAmount, vtxoTree); err != nil {
+	if err := operator.Init(c.sweepRoot, c.batchAmount, c.vtxoTree); err != nil {
 		return err
 	}
 	operatorNonces, err := operator.GetNonces()
@@ -592,20 +676,17 @@ func (a *ark) settle(
 	}
 	coordinator.AddNonce(a.operator.PubKey(), operatorNonces)
 
-	keys := slices.Collect(maps.Keys(cosigners))
+	keys := slices.Collect(maps.Keys(c.cosigners))
 	a.pause()
-	a.emit(
-		ports.TreeSigningStarted{
-			ID: b.id, UnsignedCommitmentTx: rawCommitment, CosignersPubkeys: keys,
-			VtxoTree: vtxoTree,
-		},
-	)
+	a.emit(ports.TreeSigningStarted{
+		ID: b.id, UnsignedCommitmentTx: c.raw, CosignersPubkeys: keys, VtxoTree: c.vtxoTree,
+	})
 	if !a.until(ctx, duration, func() bool { return len(b.nonces) == len(keys) }) {
 		return fmt.Errorf("missing nonces")
 	}
 	a.mu.Lock()
-	for c, nonces := range b.nonces {
-		coordinator.AddNonce(cosigners[c], nonces)
+	for key, nonces := range b.nonces {
+		coordinator.AddNonce(c.cosigners[key], nonces)
 	}
 	a.mu.Unlock()
 	aggregated, err := coordinator.AggregateNonces()
@@ -626,62 +707,15 @@ func (a *ark) settle(
 		return fmt.Errorf("missing signatures")
 	}
 	a.mu.Lock()
-	for c, sigs := range b.sigs {
-		if _, err := coordinator.AddSignatures(cosigners[c], sigs); err != nil {
+	for key, sigs := range b.sigs {
+		if _, err := coordinator.AddSignatures(c.cosigners[key], sigs); err != nil {
 			a.mu.Unlock()
 			return fmt.Errorf("invalid signatures: %w", err)
 		}
 	}
 	a.mu.Unlock()
-	if _, err := coordinator.SignTree(); err != nil {
-		return err
-	}
-
-	a.pause()
-	assigned := map[string]*psbt.Packet{}
-	if connectorTree != nil {
-		connectors := connectorTree.Leaves()
-		for _, r := range taking {
-			for _, op := range r.outpoints {
-				assigned[op] = connectors[len(assigned)]
-			}
-		}
-	}
-	a.emit(
-		ports.BatchFinalization{
-			ID: b.id, CommitmentTx: rawCommitment, ConnectorTree: connectorTree,
-			Connectors: assigned,
-		},
-	)
-	owed := func() bool {
-		if b.signed < b.boarding {
-			return false
-		}
-		for _, r := range taking {
-			for _, op := range r.outpoints {
-				if b.forfeits[op] == 0 {
-					return false
-				}
-			}
-		}
-		return true
-	}
-	if !a.until(ctx, duration, owed) {
-		return fmt.Errorf("missing forfeits")
-	}
-	a.mu.Lock()
-	if a.sessions.dropAfter {
-		a.mu.Unlock()
-		return fmt.Errorf("batch failed after the forfeits")
-	}
-	a.sessions.commits = append(a.sessions.commits, txid.String())
-	a.mu.Unlock()
-	a.pause()
-	a.emit(ports.BatchFinalized{ID: b.id, CommitmentTxid: txid.String()})
-	a.until(ctx, time.Hour, func() bool { return !a.sessions.held })
-	a.chain.Keep(tx)
-	a.land(txid.String(), taking, vtxoTree)
-	return nil
+	_, err = coordinator.SignTree()
+	return err
 }
 
 func (a *ark) land(commitment string, taking []*registered, vtxoTree *tree.TxTree) {
@@ -783,13 +817,6 @@ func (a *ark) registeredCount() int {
 		}
 	}
 	return n
-}
-
-func newSessions() sessions {
-	return sessions{
-		duration: 2 * time.Second, cap: 128, lifetime: 30 * 24 * time.Hour,
-		events: map[int]chan ports.BatchEvent{},
-	}
 }
 
 func ourFault(reason string, taking []*registered) []string {

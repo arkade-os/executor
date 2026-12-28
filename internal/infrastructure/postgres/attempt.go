@@ -41,26 +41,23 @@ func (r *AttemptRepository) AddOrUpdate(ctx context.Context, a *delegation.Attem
 }
 
 func (r *AttemptRepository) ListPending(ctx context.Context) ([]delegation.Attempt, error) {
-	rows, err := r.db.querier.ListPendingAttempts(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return toAttempts(rows)
+	return toAttempts(r.db.querier.ListPendingAttempts(ctx))
 }
 
 func (r *AttemptRepository) ListByDelegation(
 	ctx context.Context, id, cursor int64, limit int,
 ) ([]delegation.Attempt, error) {
-	rows, err := r.db.querier.ListAttemptsByDelegation(ctx, queries.ListAttemptsByDelegationParams{
-		DelegationID: id, Cursor: cursor, MaxCount: int32(limit),
-	})
+	return toAttempts(r.db.querier.ListAttemptsByDelegation(
+		ctx, queries.ListAttemptsByDelegationParams{
+			DelegationID: id, Cursor: cursor, MaxCount: int32(limit),
+		},
+	))
+}
+
+func toAttempts(rows []queries.Attempt, err error) ([]delegation.Attempt, error) {
 	if err != nil {
 		return nil, err
 	}
-	return toAttempts(rows)
-}
-
-func toAttempts(rows []queries.Attempt) ([]delegation.Attempt, error) {
 	out := make([]delegation.Attempt, 0, len(rows))
 	for _, row := range rows {
 		a, err := toAttempt(row)

@@ -143,27 +143,27 @@ func (s *Service) SetTemplateStatus(ctx context.Context, id, status string) erro
 	return err
 }
 
-// RecordOutcome tells a template how an attempt of its ended and returns its failures and status. A
-// success resets the failures; the template is disabled once maxFailures failures follow one
-// another.
+// RecordOutcome tells a template how an attempt of its ended and reports whether that disabled it.
 func (s *Service) RecordOutcome(
 	ctx context.Context, id string, success bool, maxFailures int,
-) (int, string, error) {
-	t, err := s.updateTemplate(ctx, id, func(t *registry.Template) error {
+) (bool, error) {
+	var disabled bool
+	_, err := s.updateTemplate(ctx, id, func(t *registry.Template) error {
 		if success {
 			t.Failures = 0
 			return nil
 		}
 		t.Failures++
-		if t.Failures >= maxFailures {
+		if t.Failures >= maxFailures && t.Status != registry.TemplateStatusDisabled {
 			t.Status = registry.TemplateStatusDisabled
+			disabled = true
 		}
 		return nil
 	})
 	if err != nil {
-		return 0, "", err
+		return false, err
 	}
-	return t.Failures, t.Status, nil
+	return disabled, nil
 }
 
 func (s *Service) DeleteTemplate(ctx context.Context, id string) error {

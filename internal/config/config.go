@@ -8,6 +8,9 @@ import (
 	"strings"
 	"time"
 
+	delegationapp "github.com/arkade-os/executor/internal/core/application/delegation"
+	executionapp "github.com/arkade-os/executor/internal/core/application/execution"
+	"github.com/arkade-os/executor/internal/core/application/registry"
 	"github.com/arkade-os/executor/internal/core/ports"
 	"github.com/btcsuite/btcd/btcec/v2"
 )
@@ -15,40 +18,21 @@ import (
 const envPrefix = "EXECUTOR_"
 
 type Config struct {
-	Version             string
-	DatabaseURL         string
-	ArkURL              string
-	ElectrumURL         string
-	Port                int
-	AdminPort           int
-	MaxArtifacts        int
-	MaxTemplates        int
-	MaxDocumentBytes    int
-	MaxDelegations      int
-	MaxStreamChildren   int // active delegations the streams spawned, apart from MaxDelegations
-	MaxVariablesBytes   int // variables of one client delegation, 0 for no cap
-	MinDelegationExpiry time.Duration
-	ExpiryInterval      time.Duration
-	PruneAfter          time.Duration
-	IdleExpiry          time.Duration
-	EvictIdleAfter      time.Duration // at MaxDelegations, the age an unfunded one is deleted at
-	OffchainConcurrency int
-	AttemptTimeout      time.Duration // building and signing an offchain attempt
-	RetryDelay          time.Duration // before the coins of a failed attempt are tried again
-	IntentsPerBatch     int
-	IntentTimeout       time.Duration // an intent not selected by then is forgotten and queued again
-	MinBatchExpiry      time.Duration
-	Reserve             time.Duration // before expiry, the latest a coin enters a batch
-	BanDuration         time.Duration // the coins of an intent a batch failed on keep out of the queue
-	LandingWindow       time.Duration // after a restart, how long a batched attempt waits to see its coins spent
-	TemplateMaxFailures int           // consecutive failed attempts that disable a template
-	LoopStall           time.Duration // how long the loop may stay silent past a due time before it is unhealthy
-	PublicRateLimit     int           // requests per second per client address on the public port, 0 for none
-	PublicRegistry      bool          // the public port registers artifacts and templates too
-	LogLevel            int
-	DefaultTemplates    bool
-	BatchCosignerKey    *btcec.PrivateKey
-	SealingKey          *btcec.PrivateKey // nil refuses templates with secrets
+	Version          string
+	DatabaseURL      string
+	ArkURL           string
+	ElectrumURL      string
+	Port             int
+	AdminPort        int
+	Registry         registry.Limits
+	Delegations      delegationapp.Limits
+	Execution        executionapp.Limits
+	PublicRateLimit  int  // requests per second per client address on the public port, 0 for none
+	PublicRegistry   bool // the public port registers artifacts and templates too
+	LogLevel         int
+	DefaultTemplates bool
+	BatchCosignerKey *btcec.PrivateKey
+	SealingKey       *btcec.PrivateKey // nil refuses templates with secrets
 
 	// Ark, Indexer and Chain replace the clients dialled from the URLs; tests set them.
 	Ark     ports.Signer
@@ -59,15 +43,21 @@ type Config struct {
 // Default is what Load starts from before reading the environment.
 func Default() Config {
 	return Config{
-		Port: 7080, AdminPort: 7081, MaxArtifacts: 1000, MaxTemplates: 1000,
-		MaxDocumentBytes: 1 << 20, MaxDelegations: 500000, MaxStreamChildren: 10000,
-		MaxVariablesBytes: 4096, MinDelegationExpiry: 24 * time.Hour, ExpiryInterval: time.Minute,
-		PruneAfter: 30 * 24 * time.Hour, OffchainConcurrency: 8, AttemptTimeout: time.Minute,
-		RetryDelay: time.Minute, IntentsPerBatch: 128, IntentTimeout: 5 * time.Minute,
-		Reserve: 15 * time.Minute, BanDuration: 5 * time.Minute, LandingWindow: 5 * time.Minute,
-		TemplateMaxFailures: 10, LoopStall: 2 * time.Minute, PublicRateLimit: 5, LogLevel: 4,
-		DefaultTemplates: true, IdleExpiry: 7 * 24 * time.Hour, EvictIdleAfter: time.Hour,
-		MinBatchExpiry: 512 * time.Second,
+		Port: 7080, AdminPort: 7081, PublicRateLimit: 5, LogLevel: 4, DefaultTemplates: true,
+		Registry: registry.Limits{
+			MaxArtifacts: 1000, MaxTemplates: 1000, MaxDocumentBytes: 1 << 20,
+		},
+		Delegations: delegationapp.Limits{
+			MinDelegationExpiry: 24 * time.Hour, MaxDelegations: 500000, MaxStreamChildren: 10000,
+			MaxVariablesBytes: 4096, ExpiryInterval: time.Minute, PruneAfter: 30 * 24 * time.Hour,
+			IdleExpiry: 7 * 24 * time.Hour, EvictIdleAfter: time.Hour,
+		},
+		Execution: executionapp.Limits{
+			OffchainConcurrency: 8, AttemptTimeout: time.Minute, RetryDelay: time.Minute,
+			IntentsPerBatch: 128, IntentTimeout: 5 * time.Minute, MinBatchExpiry: 512 * time.Second,
+			Reserve: 15 * time.Minute, BanDuration: 5 * time.Minute,
+			LandingWindow: 5 * time.Minute, TemplateMaxFailures: 10, LoopStall: 2 * time.Minute,
+		},
 	}
 }
 
@@ -89,15 +79,15 @@ func Load() (Config, error) {
 	}{
 		{"PORT", &cfg.Port},
 		{"ADMIN_PORT", &cfg.AdminPort},
-		{"MAX_ARTIFACTS", &cfg.MaxArtifacts},
-		{"MAX_TEMPLATES", &cfg.MaxTemplates},
-		{"MAX_DOCUMENT_BYTES", &cfg.MaxDocumentBytes},
-		{"MAX_DELEGATIONS", &cfg.MaxDelegations},
-		{"MAX_STREAM_CHILDREN", &cfg.MaxStreamChildren},
-		{"MAX_VARIABLES_BYTES", &cfg.MaxVariablesBytes},
-		{"OFFCHAIN_CONCURRENCY", &cfg.OffchainConcurrency},
-		{"INTENTS_PER_BATCH", &cfg.IntentsPerBatch},
-		{"TEMPLATE_MAX_FAILURES", &cfg.TemplateMaxFailures},
+		{"MAX_ARTIFACTS", &cfg.Registry.MaxArtifacts},
+		{"MAX_TEMPLATES", &cfg.Registry.MaxTemplates},
+		{"MAX_DOCUMENT_BYTES", &cfg.Registry.MaxDocumentBytes},
+		{"MAX_DELEGATIONS", &cfg.Delegations.MaxDelegations},
+		{"MAX_STREAM_CHILDREN", &cfg.Delegations.MaxStreamChildren},
+		{"MAX_VARIABLES_BYTES", &cfg.Delegations.MaxVariablesBytes},
+		{"OFFCHAIN_CONCURRENCY", &cfg.Execution.OffchainConcurrency},
+		{"INTENTS_PER_BATCH", &cfg.Execution.IntentsPerBatch},
+		{"TEMPLATE_MAX_FAILURES", &cfg.Execution.TemplateMaxFailures},
 		{"PUBLIC_RATE_LIMIT", &cfg.PublicRateLimit},
 		{"LOG_LEVEL", &cfg.LogLevel},
 	} {
@@ -115,19 +105,19 @@ func Load() (Config, error) {
 		name string
 		dst  *time.Duration
 	}{
-		{"MIN_DELEGATION_EXPIRY", &cfg.MinDelegationExpiry},
-		{"EXPIRY_INTERVAL", &cfg.ExpiryInterval},
-		{"PRUNE_AFTER", &cfg.PruneAfter},
-		{"IDLE_DELEGATION_EXPIRY", &cfg.IdleExpiry},
-		{"EVICT_IDLE_AFTER", &cfg.EvictIdleAfter},
-		{"ATTEMPT_TIMEOUT", &cfg.AttemptTimeout},
-		{"RETRY_DELAY", &cfg.RetryDelay},
-		{"INTENT_TIMEOUT", &cfg.IntentTimeout},
-		{"MIN_BATCH_EXPIRY", &cfg.MinBatchExpiry},
-		{"RESERVE", &cfg.Reserve},
-		{"BAN_DURATION", &cfg.BanDuration},
-		{"LANDING_WINDOW", &cfg.LandingWindow},
-		{"LOOP_STALL", &cfg.LoopStall},
+		{"MIN_DELEGATION_EXPIRY", &cfg.Delegations.MinDelegationExpiry},
+		{"EXPIRY_INTERVAL", &cfg.Delegations.ExpiryInterval},
+		{"PRUNE_AFTER", &cfg.Delegations.PruneAfter},
+		{"IDLE_DELEGATION_EXPIRY", &cfg.Delegations.IdleExpiry},
+		{"EVICT_IDLE_AFTER", &cfg.Delegations.EvictIdleAfter},
+		{"ATTEMPT_TIMEOUT", &cfg.Execution.AttemptTimeout},
+		{"RETRY_DELAY", &cfg.Execution.RetryDelay},
+		{"INTENT_TIMEOUT", &cfg.Execution.IntentTimeout},
+		{"MIN_BATCH_EXPIRY", &cfg.Execution.MinBatchExpiry},
+		{"RESERVE", &cfg.Execution.Reserve},
+		{"BAN_DURATION", &cfg.Execution.BanDuration},
+		{"LANDING_WINDOW", &cfg.Execution.LandingWindow},
+		{"LOOP_STALL", &cfg.Execution.LoopStall},
 	} {
 		v, err := envDuration(f.name, *f.dst)
 		if err != nil {
@@ -135,13 +125,13 @@ func Load() (Config, error) {
 		}
 		*f.dst = v
 	}
-	if cfg.IntentsPerBatch < 1 {
+	if cfg.Execution.IntentsPerBatch < 1 {
 		return Config{}, fmt.Errorf("%sINTENTS_PER_BATCH must be at least 1", envPrefix)
 	}
-	if cfg.TemplateMaxFailures < 1 {
+	if cfg.Execution.TemplateMaxFailures < 1 {
 		return Config{}, fmt.Errorf("%sTEMPLATE_MAX_FAILURES must be at least 1", envPrefix)
 	}
-	if cfg.Reserve < 2*cfg.IntentTimeout {
+	if cfg.Execution.Reserve < 2*cfg.Execution.IntentTimeout {
 		return Config{}, fmt.Errorf(
 			"%sRESERVE must be at least twice %sINTENT_TIMEOUT", envPrefix, envPrefix,
 		)

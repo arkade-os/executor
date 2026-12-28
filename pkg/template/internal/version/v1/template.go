@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/arkade-os/executor/pkg/template/internal/model"
 
@@ -26,7 +27,7 @@ type Template struct {
 	burns        []assetRoute
 	groups       [][]int // in an instance, the coin slots of each input
 	fee          *fee
-	locktime     *lockSpec // stated nLockTime, nil to derive it from the leaves
+	locktime     *intValue
 	packets      *packetSpec
 	triggers     []*Trigger
 	artifacts    []string
@@ -52,9 +53,12 @@ func (t *Template) Inputs() []model.Slot {
 	out := make([]model.Slot, 0, len(t.inputs))
 	for _, in := range t.inputs {
 		out = append(out, model.Slot{
-			Name:       in.name,
-			Onchain:    in.onchain,
-			Schedule:   in.schedule,
+			Name:    in.name,
+			Onchain: in.onchain,
+			Schedule: model.Schedule{
+				BeforeExpiry:     time.Duration(in.leadSeconds.literal) * time.Second,
+				MinConfirmations: in.minConfirmations,
+			},
 			AllOutputs: t.allOutputs(len(out)),
 		})
 	}
@@ -69,8 +73,7 @@ func (t *Template) NamesEmulatorKey() bool { return t.requiredKeys&emulatorKey !
 // Arkade reports whether a spend carries an arkade packet: an input runs a covenant function.
 func (t *Template) Arkade() bool {
 	return slices.ContainsFunc(t.inputs, func(in input) bool {
-		fn := in.selected
-		return fn != nil && fn.Arkade != nil
+		return in.function != nil && in.function.Arkade != nil
 	})
 }
 

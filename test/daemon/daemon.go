@@ -42,13 +42,12 @@ type Daemon struct {
 	stop          func()
 }
 
-// Defaults are off and the admin port takes no credentials unless an option says otherwise.
+// Defaults are off unless an option says otherwise.
 func Start(t *testing.T, opts ...func(*config.Config)) *Daemon {
 	t.Helper()
 	dsn := DatabaseURL()
-	standin, chain := newArk(), newChain()
-	standin.chain = chain
-	return boot(t, dsn, ResetDatabase(t, dsn), standin, chain, opts)
+	chain := newChain()
+	return boot(t, dsn, ResetDatabase(t, dsn), newArk(chain), chain, opts)
 }
 
 func DatabaseURL() string {
@@ -79,33 +78,30 @@ func (d *Daemon) Stop() { d.stop() }
 func (d *Daemon) Restart(t *testing.T, opts ...func(*config.Config)) *Daemon {
 	t.Helper()
 	d.stop()
-	d.Arkd.mu.Lock()
-	d.Arkd.SubscriptionSizes, d.Arkd.VtxosChunks, d.Arkd.VtxosAfter = nil, nil, nil
-	d.Arkd.Submitted, d.Arkd.Finalized, d.Arkd.Cosigned = nil, nil, nil
-	d.Arkd.mu.Unlock()
+	d.Arkd.ResetCalls()
 	d.Chain.ResetCalls()
 	return boot(t, d.dsn, d.DB, d.Arkd, d.Chain, opts)
 }
 
 // WithRetryDelay is how long the coins of a failed attempt wait before another.
 func WithRetryDelay(d time.Duration) func(*config.Config) {
-	return func(c *config.Config) { c.RetryDelay = d }
+	return func(c *config.Config) { c.Execution.RetryDelay = d }
 }
 
 // WithBanDuration is how long the coins of an intent a batch failed on keep out of the queue.
 func WithBanDuration(d time.Duration) func(*config.Config) {
-	return func(c *config.Config) { c.BanDuration = d }
+	return func(c *config.Config) { c.Execution.BanDuration = d }
 }
 
 // WithLandingWindow is how long a restarted daemon waits to see the coins of forfeited intents
 // spent.
 func WithLandingWindow(d time.Duration) func(*config.Config) {
-	return func(c *config.Config) { c.LandingWindow = d }
+	return func(c *config.Config) { c.Execution.LandingWindow = d }
 }
 
 // WithTemplateMaxFailures is how many failed attempts in a row disable a template.
 func WithTemplateMaxFailures(n int) func(*config.Config) {
-	return func(c *config.Config) { c.TemplateMaxFailures = n }
+	return func(c *config.Config) { c.Execution.TemplateMaxFailures = n }
 }
 
 // WithSealingKey lets templates with secrets be registered.
@@ -117,14 +113,17 @@ func WithDefaultTemplates(c *config.Config) { c.DefaultTemplates = true }
 // WithMaxDelegations caps the active delegations clients register and, apart from them, the ones
 // streams spawn.
 func WithMaxDelegations(clients, spawned int) func(*config.Config) {
-	return func(c *config.Config) { c.MaxDelegations, c.MaxStreamChildren = clients, spawned }
+	return func(c *config.Config) {
+		c.Delegations.MaxDelegations, c.Delegations.MaxStreamChildren = clients, spawned
+	}
 }
 
 // WithDelegationExpiry sets the shortest delegation lifetime, how often expired delegations are
 // marked and how long after expiry a spawned one is deleted.
 func WithDelegationExpiry(min, interval, pruneAfter time.Duration) func(*config.Config) {
 	return func(c *config.Config) {
-		c.MinDelegationExpiry, c.ExpiryInterval, c.PruneAfter = min, interval, pruneAfter
+		c.Delegations.MinDelegationExpiry, c.Delegations.ExpiryInterval = min, interval
+		c.Delegations.PruneAfter = pruneAfter
 	}
 }
 
@@ -134,7 +133,7 @@ func WithVtxosDelay(d time.Duration) func(*config.Config) {
 
 // WithIdleEviction sets how old a client delegation that never held a coin makes room at the cap.
 func WithIdleEviction(after time.Duration) func(*config.Config) {
-	return func(c *config.Config) { c.EvictIdleAfter = after }
+	return func(c *config.Config) { c.Delegations.EvictIdleAfter = after }
 }
 
 // WithPublicRateLimit caps the requests per second one client address may send to the public port.
@@ -195,7 +194,8 @@ func boot(
 	batchCosigner := newKey(4)
 	cfg := config.Default()
 	cfg.Version, cfg.DatabaseURL, cfg.Port, cfg.AdminPort = "test", dsn, FreePort(t), FreePort(t)
-	cfg.MaxDelegations, cfg.PruneAfter, cfg.PublicRateLimit, cfg.DefaultTemplates = 1000, 0, 0, false
+	cfg.Delegations.MaxDelegations, cfg.Delegations.PruneAfter = 1000, 0
+	cfg.PublicRateLimit, cfg.DefaultTemplates = 0, false
 	cfg.BatchCosignerKey, cfg.Ark, cfg.Chain = batchCosigner, standin, chain
 	cfg.Indexer = arkd.NewIndexer(standin, standin)
 	for _, opt := range opts {

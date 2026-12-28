@@ -85,11 +85,8 @@ type Tip struct {
 type Claim struct {
 	DelegationID int64
 	Input        int
-	Onchain      bool
 	Spawned      bool                    // the delegation was spawned by a stream
 	Locktime     arklib.AbsoluteLocktime // of the input's spend leaf, zero without one
-	Address      string
-	Sequence     uint32
 	TxLocktime   uint32
 }
 

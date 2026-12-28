@@ -48,10 +48,7 @@ func NewDaemon(ctx context.Context, cfg Config) (_ *Daemon, err error) {
 	}
 	artifacts, docs := defaultTemplates(cfg)
 
-	reg := registry.NewService(db.Artifacts(), db.Templates(), registry.Limits{
-		MaxArtifacts: cfg.MaxArtifacts, MaxTemplates: cfg.MaxTemplates,
-		MaxDocumentBytes: cfg.MaxDocumentBytes,
-	})
+	reg := registry.NewService(db.Artifacts(), db.Templates(), cfg.Registry)
 	if err := reg.RegisterDefaults(ctx, artifacts, docs); err != nil {
 		return nil, fmt.Errorf("default templates: %w", err)
 	}
@@ -66,12 +63,7 @@ func NewDaemon(ctx context.Context, cfg Config) (_ *Daemon, err error) {
 		},
 		cfg.SealingKey,
 		arkInfo.Network,
-		delegationapp.Limits{
-			MinDelegationExpiry: cfg.MinDelegationExpiry, MaxDelegations: cfg.MaxDelegations,
-			MaxStreamChildren: cfg.MaxStreamChildren, MaxVariablesBytes: cfg.MaxVariablesBytes,
-			ExpiryInterval: cfg.ExpiryInterval, PruneAfter: cfg.PruneAfter,
-			IdleExpiry: cfg.IdleExpiry, EvictIdleAfter: cfg.EvictIdleAfter,
-		},
+		cfg.Delegations,
 	)
 	delegations.Start(context.Background())
 	d.closers = append(d.closers, delegations.Stop)
@@ -86,13 +78,7 @@ func NewDaemon(ctx context.Context, cfg Config) (_ *Daemon, err error) {
 		db.Coins(),
 		db.Attempts(),
 		db.Summaries(),
-		executionapp.Limits{
-			OffchainConcurrency: cfg.OffchainConcurrency, AttemptTimeout: cfg.AttemptTimeout,
-			RetryDelay: cfg.RetryDelay, IntentsPerBatch: cfg.IntentsPerBatch,
-			IntentTimeout: cfg.IntentTimeout, Reserve: cfg.Reserve, BanDuration: cfg.BanDuration,
-			LandingWindow: cfg.LandingWindow, TemplateMaxFailures: cfg.TemplateMaxFailures,
-			LoopStall: cfg.LoopStall, MinBatchExpiry: cfg.MinBatchExpiry,
-		},
+		cfg.Execution,
 	)
 	if err := execution.Start(context.Background()); err != nil {
 		return nil, fmt.Errorf("start execution: %w", err)

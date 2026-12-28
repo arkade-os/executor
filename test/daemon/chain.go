@@ -43,6 +43,20 @@ type chainSub struct {
 	scripts map[string]struct{} // guarded by c.mu
 }
 
+func newChain() *chain {
+	c := &chain{
+		utxos:        map[string][]ports.Output{},
+		txs:          map[string]*wire.MsgTx{},
+		times:        map[int64]time.Time{},
+		height:       100,
+		unspentCalls: map[string]int{},
+	}
+	for h := c.height - 5; h <= c.height; h++ {
+		c.times[h] = time.Now()
+	}
+	return c
+}
+
 func (c *chain) Fund(script string, amount uint64) string {
 	pkScript, err := hex.DecodeString(script)
 	if err != nil {
@@ -320,8 +334,11 @@ func (c *chain) status(script string) string {
 }
 
 func (c *chain) push(script string) {
-	if c.sub != nil && !c.down {
-		c.sub.status(script)
+	if c.sub == nil || c.down {
+		return
+	}
+	if _, ok := c.sub.scripts[script]; ok {
+		c.sub.emit(ports.ChainEvent{Script: script, Status: c.status(script)})
 	}
 }
 
@@ -340,30 +357,9 @@ func (s *chainSub) resync() {
 	}
 }
 
-// status pushes script's status when the subscription follows it; the caller holds c.mu.
-func (s *chainSub) status(script string) {
-	if _, ok := s.scripts[script]; ok {
-		s.emit(ports.ChainEvent{Script: script, Status: s.c.status(script)})
-	}
-}
-
 func (s *chainSub) emit(ev ports.ChainEvent) {
 	select {
 	case s.events <- ev:
 	case <-s.ctx.Done():
 	}
-}
-
-func newChain() *chain {
-	c := &chain{
-		utxos:        map[string][]ports.Output{},
-		txs:          map[string]*wire.MsgTx{},
-		times:        map[int64]time.Time{},
-		height:       100,
-		unspentCalls: map[string]int{},
-	}
-	for h := c.height - 5; h <= c.height; h++ {
-		c.times[h] = time.Now()
-	}
-	return c
 }

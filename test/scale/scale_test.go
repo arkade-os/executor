@@ -68,7 +68,7 @@ func TestScale(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	afterReconcile := sample()
 
-	sizes := slices.Clone(d.Arkd.SubscriptionSizes)
+	sizes := d.Arkd.SubscriptionSizes()
 	t.Logf(
 		"\n"+
 			"active delegations   %d\n"+

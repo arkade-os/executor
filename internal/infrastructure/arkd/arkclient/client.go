@@ -3,8 +3,6 @@ package arkclient
 import (
 	"context"
 	"fmt"
-	"maps"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,14 +25,6 @@ import (
 // build-version interceptors registered above — can be exercised in-process.
 var testDialOptions []grpc.DialOption
 
-const defaultInfoMaxAge = 24 * time.Hour
-
-type Client interface {
-	clientlib.Client
-	GetCachedInfo(ctx context.Context) (*clientlib.Info, error)
-	SubmitOnchainTx(ctx context.Context, tx string) (txid string, err error)
-}
-
 type grpcClient struct {
 	conn          *grpc.ClientConn
 	connMu        *sync.Mutex
@@ -44,10 +34,9 @@ type grpcClient struct {
 	infoMu        *sync.RWMutex
 	info          *clientlib.Info
 	infoFetchedAt time.Time
-	infoMaxAge    time.Duration
 }
 
-func NewClient(serverUrl, clientVersion string, opts ...Option) (Client, error) {
+func NewClient(serverUrl, clientVersion string) (Client, error) {
 	if len(serverUrl) <= 0 {
 		return nil, fmt.Errorf("missing server url")
 	}
@@ -68,10 +57,6 @@ func NewClient(serverUrl, clientVersion string, opts ...Option) (Client, error) 
 		connMu:     &sync.Mutex{},
 		listenerMu: &sync.RWMutex{},
 		infoMu:     &sync.RWMutex{},
-		infoMaxAge: defaultInfoMaxAge,
-	}
-	for _, opt := range opts {
-		opt(client)
 	}
 
 	unaryInterceptors := []grpc.UnaryClientInterceptor{
@@ -179,13 +164,6 @@ func (c *grpcClient) GetInfo(ctx context.Context) (*clientlib.Info, error) {
 	}
 	c.setInfo(*info)
 	return info, nil
-}
-
-func (c *grpcClient) GetCachedInfo(ctx context.Context) (*clientlib.Info, error) {
-	if info := c.getInfo(); info != nil {
-		return info, nil
-	}
-	return c.GetInfo(ctx)
 }
 
 func (c *grpcClient) RegisterIntent(ctx context.Context, proof, message string) (string, error) {
@@ -651,24 +629,6 @@ func (c *grpcClient) setListenerID(id string) {
 	c.listenerId = id
 }
 
-func (c *grpcClient) getInfo() *clientlib.Info {
-	c.infoMu.RLock()
-	defer c.infoMu.RUnlock()
-
-	if c.info == nil || time.Since(c.infoFetchedAt) > c.infoMaxAge {
-		return nil
-	}
-	return copyInfo(*c.info)
-}
-
-func (c *grpcClient) setInfo(info clientlib.Info) {
-	c.infoMu.Lock()
-	defer c.infoMu.Unlock()
-
-	c.info = copyInfo(info)
-	c.infoFetchedAt = time.Now()
-}
-
 func (c *grpcClient) getDigest() string {
 	c.infoMu.RLock()
 	defer c.infoMu.RUnlock()
@@ -690,13 +650,6 @@ func toClientStreamConnectionState(
 	default:
 		return clientlib.StreamConnectionState(state)
 	}
-}
-
-// prevent caller to edit original info pointer
-func copyInfo(info clientlib.Info) *clientlib.Info {
-	info.DeprecatedSignerPubKeys = slices.Clone(info.DeprecatedSignerPubKeys)
-	info.ServiceStatus = maps.Clone(info.ServiceStatus)
-	return &info
 }
 
 func parseFees(fees *arkv1.FeeInfo) (clientlib.FeeInfo, error) {

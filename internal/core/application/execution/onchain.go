@@ -31,26 +31,16 @@ func (s *Service) spendOnchain(
 		return
 	}
 	txid := ptx.UnsignedTx.TxHash().String()
-	if err := a.Submit(
-		delegation.Tx{Raw: raw.Bytes(), Txid: txid, Onchain: true, Spends: true},
-	); err != nil {
-		fail(err)
-		return
-	}
-	if err := s.attempts.AddOrUpdate(ctx, &a); err != nil {
-		log.WithError(err).WithField("delegation", a.DelegationID).Error("record attempt")
-		s.send(skipped{coins: a.Coins})
-		return
-	}
-	s.send(attemptUpdate{attempt: a})
-	encoded := base64.StdEncoding.EncodeToString(raw.Bytes())
-	if err := s.emulator.SubmitOnchainTx(ctx, encoded); err != nil {
-		fail(fmt.Errorf("emulator: %w", refusal(ctx, err)))
-		return
-	}
-	log.WithFields(log.Fields{"delegation": a.DelegationID, "txid": txid}).
-		Info("onchain tx broadcast by arkd")
-	s.send(attemptDone{attempt: a})
+	tx := delegation.Tx{Raw: raw.Bytes(), Txid: txid, Onchain: true, Spends: true}
+	s.submit(ctx, &a, []delegation.Tx{tx}, func() error {
+		encoded := base64.StdEncoding.EncodeToString(raw.Bytes())
+		if err := s.emulator.SubmitOnchainTx(ctx, encoded); err != nil {
+			return fmt.Errorf("emulator: %w", refusal(ctx, err))
+		}
+		log.WithFields(log.Fields{"delegation": a.DelegationID, "txid": txid}).
+			Info("onchain tx broadcast by arkd")
+		return nil
+	})
 }
 
 func (s *Service) buildOnchain(

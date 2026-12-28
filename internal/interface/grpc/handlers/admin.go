@@ -131,9 +131,7 @@ func (h *Admin) ListDelegations(
 	}
 	for _, s := range list {
 		sum := &executorv1.DelegationSummary{
-			Delegation: toDelegation(
-				&s.Delegation,
-			),
+			Delegation:  toDelegation(&s.Delegation),
 			Coins:       int64(s.Coins),
 			Amount:      s.Amount,
 			LastAttempt: string(s.LastAttempt),
@@ -222,11 +220,8 @@ func (h *Admin) ListStreams(
 	for _, st := range list {
 		out := toStream(&st)
 		if sp, ok := spawned[st.ID]; ok {
-			out.Spawned, out.Active, out.LastSpawnedAt = int64(
-				sp.Delegations,
-			), int64(
-				sp.Active,
-			), sp.Last.Unix()
+			out.Spawned, out.Active = int64(sp.Delegations), int64(sp.Active)
+			out.LastSpawnedAt = sp.Last.Unix()
 		}
 		resp.Streams = append(resp.Streams, out)
 	}
@@ -302,23 +297,19 @@ func (h *Admin) GetStatus(
 		return nil, toStatus(err)
 	}
 	resp := &executorv1.GetStatusResponse{
-		Active:     st.Active,
-		Queued:     int64(st.Queued),
-		Registered: int64(st.Registered),
-		Late:       int64(st.Late),
-		TipHeight:  st.Tip.Height,
-		Coins: int64(
-			st.Coins,
-		),
+		Active:           st.Active,
+		Queued:           int64(st.Queued),
+		Registered:       int64(st.Registered),
+		Late:             int64(st.Late),
+		TipHeight:        st.Tip.Height,
+		Coins:            int64(st.Coins),
 		Amount:           st.Amount,
 		Succeeded:        st.Succeeded,
 		Failed:           st.Failed,
 		TemplateFailures: st.TemplateFailures,
-		ReserveSeconds: int64(
-			st.Reserve / time.Second,
-		),
-		SessionSeconds: int64(st.Session.Duration / time.Second),
-		MaxIntents:     int64(st.Session.MaxIntents),
+		ReserveSeconds:   int64(st.Reserve / time.Second),
+		SessionSeconds:   int64(st.Session.Duration / time.Second),
+		MaxIntents:       int64(st.Session.MaxIntents),
 		Capacity: &executorv1.Capacity{
 			Clients: toCapUsage(st.Capacity.Clients), Spawned: toCapUsage(st.Capacity.Spawned),
 			ClientsHoldingCoin: st.Capacity.ClientsHoldingCoin,
@@ -370,12 +361,10 @@ func toAttempt(a delegation.Attempt, kind template.Type) *executorv1.Attempt {
 		Kind:         string(kind),
 		Coins:        a.Coins,
 		Txid:         cmp.Or(a.Spenders()...),
-		Status: string(
-			a.Status,
-		),
-		Error:     a.Error,
-		CreatedAt: a.CreatedAt.Unix(),
-		UpdatedAt: a.UpdatedAt.Unix(),
+		Status:       string(a.Status),
+		Error:        a.Error,
+		CreatedAt:    a.CreatedAt.Unix(),
+		UpdatedAt:    a.UpdatedAt.Unix(),
 	}
 }
 

@@ -60,7 +60,7 @@ func TestRenewalGoesThroughARound(t *testing.T) {
 func TestRenewalsResumeAfterTheBatchEventsAreLost(t *testing.T) {
 	d := Start(
 		t, WithSessions(500*time.Millisecond, 128),
-		func(c *config.Config) { c.LoopStall = 100 * time.Millisecond },
+		func(c *config.Config) { c.Execution.LoopStall = 100 * time.Millisecond },
 	)
 	_, templateID := registerRenewal(t, d)
 	w := renewalDelegation(t, d, templateID, 1024, 1000)
@@ -90,7 +90,9 @@ func TestRenewalsResumeAfterTheBatchEventsAreLost(t *testing.T) {
 // at most one batch's worth stays registered, oldest deadline first, and the next worth follows a
 // batch.
 func TestOneBatchesWorthIsRegistered(t *testing.T) {
-	d := Start(t, WithSessions(time.Second, 3), func(c *config.Config) { c.IntentsPerBatch = 3 })
+	d := Start(
+		t, WithSessions(time.Second, 3), func(c *config.Config) { c.Execution.IntentsPerBatch = 3 },
+	)
 	d.Arkd.PauseBatches(true)
 	d.Arkd.SlowPhases(100 * time.Millisecond)
 	_, templateID := registerRenewal(t, d)
@@ -138,7 +140,7 @@ func TestOneBatchesWorthIsRegistered(t *testing.T) {
 func TestManyDelegationsLandWithinEightBatches(t *testing.T) {
 	d := Start(
 		t, WithSessions(700*time.Millisecond, 20),
-		func(c *config.Config) { c.IntentsPerBatch = 20 },
+		func(c *config.Config) { c.Execution.IntentsPerBatch = 20 },
 	)
 	d.Arkd.PauseBatches(true)
 	_, templateID := registerRenewal(t, d)
@@ -253,7 +255,9 @@ func TestRenewalsWaitForTheEarliestDeadlineThenShareARound(t *testing.T) {
 
 // a group over the batch capacity splits into consecutive batches, and no coin misses its deadline.
 func TestGroupOverTheBatchCapacitySplitsIntoBatches(t *testing.T) {
-	d := Start(t, WithSessions(time.Second, 2), func(c *config.Config) { c.IntentsPerBatch = 2 })
+	d := Start(
+		t, WithSessions(time.Second, 2), func(c *config.Config) { c.Execution.IntentsPerBatch = 2 },
+	)
 	_, templateID := registerRenewal(t, d)
 	start := time.Now()
 	deadlines := []time.Duration{
@@ -356,7 +360,7 @@ func TestFailedBatchIsRetried(t *testing.T) {
 func TestUnselectedIntentFailsAndItsCoinsAreQueuedAgain(t *testing.T) {
 	d := Start(
 		t, WithSessions(500*time.Millisecond, 128),
-		func(c *config.Config) { c.IntentTimeout = 300 * time.Millisecond },
+		func(c *config.Config) { c.Execution.IntentTimeout = 300 * time.Millisecond },
 	)
 	d.Arkd.PauseBatches(true)
 	_, templateID := registerRenewal(t, d)
@@ -373,7 +377,7 @@ func TestUnselectedIntentFailsAndItsCoinsAreQueuedAgain(t *testing.T) {
 }
 
 // reserve is how long before its expiry the daemon's default settings hold a coin back.
-var reserve = config.Default().Reserve
+var reserve = config.Default().Execution.Reserve
 
 type batchForecast struct {
 	Intents int
@@ -420,10 +424,5 @@ func renewalDelegation(
 	t.Helper()
 	variables := renewalVariables(t)
 	variables["renewal_window"], variables["max_fee"] = ScriptNum(windowSeconds), ScriptNum(maxFee)
-	code, body := post(
-		t, d.RestURL+"/v1/delegation",
-		map[string]any{"templateId": templateID, "variables": variables},
-	)
-	require.Equal(t, http.StatusOK, code, string(body))
-	return decodeDelegation(t, body)
+	return registerDelegationWith(t, d, templateID, variables)
 }

@@ -18,14 +18,6 @@ type Document struct {
 	artifacts []string
 }
 
-func Decode(raw []byte) (*Document, error) {
-	s, err := schema.Decode(raw)
-	if err != nil {
-		return nil, err
-	}
-	return document(s)
-}
-
 func DecodeValue(value any) (*Document, error) {
 	s, err := schema.DecodeValue(value)
 	if err != nil {

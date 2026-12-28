@@ -81,7 +81,8 @@ func TestSyncCompleteSpendsWhatIsMissing(t *testing.T) {
 }
 
 func TestSyncUtxosAddsUpdatesAndSpends(t *testing.T) {
-	w := watched("aa", delegation.Claim{DelegationID: 1, Onchain: true})
+	w := watched("aa", delegation.Claim{DelegationID: 1})
+	w.Onchain = true
 	tip := delegation.Tip{Height: 100, Time: now}
 	changes := syncUtxos(
 		w,
@@ -157,19 +158,10 @@ func TestRefresh(t *testing.T) {
 	require.False(t, changed, "a mempool coin has no height to count from")
 }
 
-func TestScriptsOf(t *testing.T) {
-	outputs := []ports.Output{
-		vtxo("a:0", "aa", 1), vtxo("b:0", "bb", 1), vtxo("c:0", "aa", 1), vtxo("d:0", "cc", 1),
-	}
-	require.Equal(t, []string{"aa", "bb", "cc"}, scriptsOf(outputs))
-}
-
 var now = time.Unix(1_800_000_000, 0)
 
 func watched(script string, claim delegation.Claim, rest ...any) delegation.Watched {
-	w := delegation.Watched{
-		Script: script, Onchain: claim.Onchain, Claims: []delegation.Claim{claim},
-	}
+	w := delegation.Watched{Script: script, Claims: []delegation.Claim{claim}}
 	for _, r := range rest {
 		switch r := r.(type) {
 		case delegation.Claim:

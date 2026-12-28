@@ -29,16 +29,6 @@ func (c *compiler) inputIndex(name, what string) (int, error) {
 	return i, nil
 }
 
-func (c *compiler) intVariable(v schema.IntOrVar) (int64, string, error) {
-	if v.Int != nil {
-		return *v.Int, "", nil
-	}
-	if c.t.variables[v.Var] != "int" {
-		return 0, "", bad("%q is not an int variable", "<"+v.Var+">")
-	}
-	return 0, v.Var, nil
-}
-
 // slotType resolves a slot's type, which defaults to the template's and may differ only in a proof.
 func (c *compiler) slotType(given string) (bool, error) {
 	def := model.Virtual

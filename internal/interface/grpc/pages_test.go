@@ -18,7 +18,7 @@ func TestHealthzAnswers503WhileADependencyIsDown(t *testing.T) {
 	checks := &healthStub{
 		entries: []health.Entry{{Name: "db"}, {Name: "arkd", Err: errors.New("refused")}},
 	}
-	pages := adminPages(statusStub{}, checks)
+	pages := adminPages(statusStub{}, checks, http.NotFoundHandler())
 
 	rec := get(pages, "/healthz")
 	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
@@ -48,7 +48,7 @@ func TestMetricsExposeTheStatusAndTheHealth(t *testing.T) {
 		entries: []health.Entry{{Name: "db"}, {Name: "arkd", Err: errors.New("refused")}},
 	}
 
-	body := get(adminPages(status, checks), "/metrics").Body.String()
+	body := get(adminPages(status, checks, http.NotFoundHandler()), "/metrics").Body.String()
 	for _, line := range []string{
 		"executor_delegations_active 4", "executor_entries_queued 2", "executor_entries_registered 1", "executor_coins_late 3",
 		"executor_coins_watched 6", "executor_sats_watched 60000", "executor_chain_tip_height 812",
@@ -67,12 +67,12 @@ func TestMetricsExposeTheStatusAndTheHealth(t *testing.T) {
 }
 
 func TestIndexIsServedAtTheRoot(t *testing.T) {
-	pages := adminPages(statusStub{}, &healthStub{})
+	pages := adminPages(statusStub{}, &healthStub{}, http.NotFoundHandler())
 	rec := get(pages, "/")
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Contains(t, rec.Header().Get("Content-Type"), "text/html")
 	require.Contains(t, rec.Body.String(), "<html")
-	require.False(t, servesPage(httptest.NewRequest(http.MethodGet, "/v1/info", nil)))
+	require.Equal(t, http.StatusNotFound, get(pages, "/v1/info").Code)
 }
 
 func get(h http.Handler, path string) *httptest.ResponseRecorder {

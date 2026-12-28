@@ -62,16 +62,8 @@ func TestSummariesPageByCursor(t *testing.T) {
 
 func TestSummariesFilterByStatus(t *testing.T) {
 	repo, ids := testSummaries(t)
-	require.NoError(
-		t,
-		repo.db.Delegations().
-			AddOrUpdate(t.Context(), &delegation.Delegation{ID: ids["tied"], Status: delegation.StatusCancelled}),
-	)
-	require.NoError(
-		t,
-		repo.db.Delegations().
-			AddOrUpdate(t.Context(), &delegation.Delegation{ID: ids["empty"], Status: delegation.StatusCancelled}),
-	)
+	cancelDelegation(t, repo.db, ids["tied"])
+	cancelDelegation(t, repo.db, ids["empty"])
 
 	list, err := repo.List(
 		t.Context(), ports.SummaryFilter{Status: delegation.StatusCancelled, Limit: 10},

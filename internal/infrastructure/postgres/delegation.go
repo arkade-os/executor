@@ -106,59 +106,41 @@ func (r *DelegationRepository) GetByFingerprint(
 func (r *DelegationRepository) Expire(
 	ctx context.Context, before time.Time,
 ) ([]delegation.Delegation, error) {
-	rows, err := r.db.querier.ExpireDelegations(ctx, before)
-	if err != nil {
-		return nil, err
-	}
-	return toDelegations(rows)
+	return toDelegations(r.db.querier.ExpireDelegations(ctx, before))
 }
 
 func (r *DelegationRepository) ExpireIdle(
 	ctx context.Context, registeredBefore time.Time, limit int,
 ) ([]delegation.Delegation, error) {
-	rows, err := r.db.querier.ExpireIdleDelegations(ctx, queries.ExpireIdleDelegationsParams{
-		RegisteredBefore: registeredBefore, MaxCount: int32(limit),
-	})
-	if err != nil {
-		return nil, err
-	}
-	return toDelegations(rows)
+	return toDelegations(r.db.querier.ExpireIdleDelegations(
+		ctx, queries.ExpireIdleDelegationsParams{
+			RegisteredBefore: registeredBefore, MaxCount: int32(limit),
+		},
+	))
 }
 
 func (r *DelegationRepository) EvictIdle(
 	ctx context.Context, registeredBefore time.Time, limit int,
 ) ([]delegation.Delegation, error) {
-	rows, err := r.db.querier.EvictIdleDelegations(ctx, queries.EvictIdleDelegationsParams{
+	return toDelegations(r.db.querier.EvictIdleDelegations(ctx, queries.EvictIdleDelegationsParams{
 		RegisteredBefore: registeredBefore, MaxCount: int32(limit),
-	})
-	if err != nil {
-		return nil, err
-	}
-	return toDelegations(rows)
+	}))
 }
 
 func (r *DelegationRepository) ExpireSettled(
 	ctx context.Context, quietSince time.Time, limit int,
 ) ([]delegation.Delegation, error) {
-	rows, err := r.db.querier.ExpireSettledDelegations(
+	return toDelegations(r.db.querier.ExpireSettledDelegations(
 		ctx, queries.ExpireSettledDelegationsParams{QuietSince: quietSince, MaxCount: int32(limit)},
-	)
-	if err != nil {
-		return nil, err
-	}
-	return toDelegations(rows)
+	))
 }
 
 func (r *DelegationRepository) List(
 	ctx context.Context, f delegation.ListFilter,
 ) ([]delegation.Delegation, error) {
-	rows, err := r.db.querier.ListDelegations(ctx, queries.ListDelegationsParams{
+	return toDelegations(r.db.querier.ListDelegations(ctx, queries.ListDelegationsParams{
 		Status: f.Status, Cursor: f.Cursor, MaxCount: int32(f.Limit),
-	})
-	if err != nil {
-		return nil, err
-	}
-	return toDelegations(rows)
+	}))
 }
 
 func (r *DelegationRepository) Prune(ctx context.Context, before time.Time) (int64, error) {
@@ -196,7 +178,10 @@ func (r *DelegationRepository) one(
 	return toDelegation(row)
 }
 
-func toDelegations(rows []queries.Delegation) ([]delegation.Delegation, error) {
+func toDelegations(rows []queries.Delegation, err error) ([]delegation.Delegation, error) {
+	if err != nil {
+		return nil, err
+	}
 	out := make([]delegation.Delegation, 0, len(rows))
 	for _, row := range rows {
 		d, err := toDelegation(row)

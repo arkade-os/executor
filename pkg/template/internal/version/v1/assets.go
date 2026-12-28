@@ -4,9 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"maps"
-	"math/bits"
 	"slices"
-	"strconv"
 
 	"github.com/arkade-os/arkd/pkg/ark-lib/asset"
 	"github.com/arkade-os/arkd/pkg/ark-lib/extension"
@@ -117,153 +115,10 @@ func (r assetRoute) sameAsset(x assetRoute) bool {
 	return r.from == x.from && r.issue == x.issue && r.spec == x.spec
 }
 
-// sink is an output or a burn; ctx is the slot of its expressions.
-type sink struct {
-	name   string
-	copy   bool // a copy of an each output
-	ctx    int
-	routes []assetRoute
-}
-
-// sinks lists the outputs, then the burns; allocation.assets is indexed alike.
-func (t *Template) sinks() []sink {
-	out := make([]sink, 0, len(t.outputs)+len(t.burns))
-	for _, o := range t.outputs {
-		out = append(out, sink{
-			name: "output " + strconv.Quote(
-				o.name,
-			),
-			copy:   o.coin >= 0,
-			ctx:    o.from,
-			routes: o.assets,
-		})
-	}
-	for _, b := range t.burns {
-		out = append(out, sink{name: "a burn", ctx: b.from, routes: []assetRoute{b}})
-	}
-	return out
-}
-
-// routeAssets credits fixed amounts, then named remainders, then the catch-all; what stays in held
-// has no route.
-func (i *Instance) routeAssets(
-	d *draft, slot int, held map[string]uint64, a *allocation, copies bool,
-) error {
-	named := map[string]bool{}
-	sinks := i.tmpl.sinks()
-	for pass := range 3 {
-		for k, o := range sinks {
-			for _, r := range o.routes {
-				if r.from != slot || o.copy != copies || pass != routePass(r) {
-					continue
-				}
-				var key string
-				if r.asset != nil {
-					id, err := i.decoded(r.asset, "asset", d, o.ctx)
-					if err != nil {
-						return fmt.Errorf("%s asset: %w", o.name, err)
-					}
-					key = hex.EncodeToString(id)
-				}
-				var err error
-				switch pass {
-				case 0:
-					var n uint64
-					if n, err = i.fixedAmount(r.amount, d, o.ctx); err != nil {
-						return fmt.Errorf("%s asset %s: %w", o.name, key, err)
-					}
-					if n > held[key] {
-						return fmt.Errorf(
-							"%w: %s draws %d of asset %s, input %q holds %d", failure.ErrIneligible,
-							o.name, n, key, i.tmpl.inputs[slot].name, held[key],
-						)
-					}
-					held[key] -= n
-					err = credit(a.assets[k], key, n)
-				case 1:
-					if named[key] {
-						return fmt.Errorf(
-							"%w: input %q has two remainder routes for asset %s",
-							failure.ErrIneligible,
-							i.tmpl.inputs[slot].name,
-							key,
-						)
-					}
-					named[key] = true
-					err = credit(a.assets[k], key, held[key])
-					delete(held, key)
-				case 2:
-					for key, n := range held {
-						if err = credit(a.assets[k], key, n); err != nil {
-							break
-						}
-					}
-					clear(held)
-				}
-				if err != nil {
-					return fmt.Errorf("%s: %w", o.name, err)
-				}
-			}
-		}
-	}
-	return nil
-}
-
-// mint credits issue routes: more of an existing asset joins that asset, a new one is counted
-// apart since its id is the transaction's.
-func (i *Instance) mint(d *draft, a *allocation) error {
-	t := i.tmpl
-	a.minted = make([][]uint64, len(t.issues))
-	for j := range a.minted {
-		a.minted[j] = make([]uint64, len(t.outputs))
-	}
-	for k, o := range t.outputs {
-		for _, r := range o.assets {
-			if r.issue < 0 {
-				continue
-			}
-			is := t.issues[r.issue]
-			n, err := i.fixedAmount(r.amount, d, o.from)
-			if err != nil {
-				return fmt.Errorf("output %q issue %q: %w", o.name, is.name, err)
-			}
-			if is.asset == nil {
-				sum, carry := bits.Add64(a.minted[r.issue][k], n, 0)
-				if carry != 0 {
-					return fmt.Errorf("%w: issue %q overflows", failure.ErrIneligible, is.name)
-				}
-				a.minted[r.issue][k] = sum
-				continue
-			}
-			id, err := i.decoded(is.asset, "asset", d, o.from)
-			if err != nil {
-				return fmt.Errorf("issue %q asset: %w", is.name, err)
-			}
-			if err := credit(a.assets[k], hex.EncodeToString(id), n); err != nil {
-				return fmt.Errorf("output %q: %w", o.name, err)
-			}
-		}
-	}
-	return nil
-}
-
-func routePass(r assetRoute) int {
-	switch {
-	case r.amount != nil:
-		return 0
-	case r.asset != nil:
-		return 1
-	}
-	return 2
-}
-
 // assetPacket is nil when no asset moves. New issues take the first groups in the order listed,
 // then existing assets by id.
-func assetPacket(
-	i *Instance,
-	d *draft,
-	sources []*model.Source,
-	a *allocation,
+func (i *Instance) assetPacket(
+	d *draft, sources []*model.Source, a *allocation,
 ) (extension.Packet, error) {
 	t := i.tmpl
 	ids := map[string]bool{}
@@ -348,7 +203,7 @@ func (i *Instance) issueGroup(
 	}
 	var md []asset.Metadata
 	for _, m := range is.metadata {
-		v, err := i.resolve(m.value, d, d.index(0))
+		v, err := i.resolve(m.value, d, 0)
 		if err != nil {
 			return nil, err
 		}

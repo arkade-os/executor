@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 
+	"github.com/arkade-os/executor/pkg/template/artifact"
 	"github.com/arkade-os/executor/pkg/template/internal/asm"
 	"github.com/arkade-os/executor/pkg/template/internal/failure"
 )
@@ -166,6 +167,34 @@ type Trigger struct {
 	Capture      map[string]string `json:"capture"`               // variable → source, output:taptree or $(expression); non-empty
 	Group        string            `json:"group,omitempty"`       // a source; exactly when there are several rules
 	ExpiresAfter int64             `json:"expires_after_seconds"` // positive
+}
+
+// Binding is a value bound into a template: an integer, a boolean, a byte template string or
+// the witness program of an output. Exactly one field is set.
+type Binding struct {
+	Int     *int64
+	Bool    *bool
+	Str     *string
+	Program *string
+}
+
+// IntOrVar is an integer literal or the name of an int variable, without its brackets.
+type IntOrVar struct {
+	Int *int64
+	Var string
+}
+
+// Locking is an output's script: a byte template, the script of an input, or a contract.
+type Locking struct {
+	Script   *Binding
+	From     string
+	Contract *Construction
+}
+
+// DefinitionRef is a contract definition: given inline, or by the id of a stored artifact.
+type DefinitionRef struct {
+	Artifact string
+	Def      *artifact.Definition // inline definition, nil for an artifact reference
 }
 
 func (t *Template) check() error {
@@ -433,6 +462,13 @@ func (tr *Trigger) check() error {
 		return bad("a trigger rule captures at least one variable")
 	}
 	return nil
+}
+
+func (iv IntOrVar) check(what string, lo, hi int64) error {
+	if iv.Int == nil {
+		return nil
+	}
+	return integer(*iv.Int, what, lo, hi)
 }
 
 func integer(n int64, what string, lo, hi int64) error {

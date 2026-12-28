@@ -138,6 +138,7 @@ func (r *templates) Delete(_ context.Context, id string) error {
 }
 
 type delegations struct {
+	delegation.DelegationRepository
 	mu   sync.Mutex
 	rows []delegation.Delegation
 }
@@ -208,63 +209,6 @@ func (r *delegations) GetByFingerprint(
 	return nil, delegation.ErrDelegationNotFound
 }
 
-func (r *delegations) Expire(_ context.Context, before time.Time) ([]delegation.Delegation, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var expired []delegation.Delegation
-	for i := range r.rows {
-		if d := r.rows[i]; d.Status == delegation.StatusActive && d.ExpiresAt != nil &&
-			!d.ExpiresAt.After(before) {
-			r.rows[i].Status, r.rows[i].UpdatedAt = delegation.StatusExpired, time.Now()
-			expired = append(expired, r.rows[i])
-		}
-	}
-	return expired, nil
-}
-
-func (r *delegations) ExpireIdle(
-	_ context.Context, registeredBefore time.Time, limit int,
-) ([]delegation.Delegation, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var expired []delegation.Delegation
-	for i := range r.rows {
-		if d := r.rows[i]; len(expired) < limit && d.Status == delegation.StatusActive &&
-			d.StreamID == 0 && !d.CreatedAt.After(registeredBefore) {
-			r.rows[i].Status, r.rows[i].UpdatedAt = delegation.StatusExpired, time.Now()
-			expired = append(expired, r.rows[i])
-		}
-	}
-	return expired, nil
-}
-
-func (r *delegations) EvictIdle(
-	context.Context, time.Time, int,
-) ([]delegation.Delegation, error) {
-	return nil, nil
-}
-
-func (r *delegations) ExpireSettled(
-	context.Context, time.Time, int,
-) ([]delegation.Delegation, error) {
-	return nil, nil
-}
-
-func (r *delegations) List(
-	_ context.Context, f delegation.ListFilter,
-) ([]delegation.Delegation, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	out := []delegation.Delegation{}
-	for i := len(r.rows) - 1; i >= 0 && len(out) < f.Limit; i-- {
-		d := r.rows[i]
-		if (f.Status == "" || d.Status == f.Status) && (f.Cursor == 0 || d.ID < f.Cursor) {
-			out = append(out, d)
-		}
-	}
-	return out, nil
-}
-
 func (r *delegations) CountActive(_ context.Context) (clients, spawned int64, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -278,41 +222,6 @@ func (r *delegations) CountActive(_ context.Context) (clients, spawned int64, er
 		}
 	}
 	return clients, spawned, nil
-}
-
-func (r *delegations) Usage(ctx context.Context) (delegation.Usage, error) {
-	clients, spawned, err := r.CountActive(ctx)
-	return delegation.Usage{Clients: clients, Spawned: spawned}, err
-}
-
-func (r *delegations) Prune(_ context.Context, before time.Time) (int64, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var n int64
-	r.rows = slices.DeleteFunc(r.rows, func(d delegation.Delegation) bool {
-		gone := d.StreamID != 0 && d.Status == delegation.StatusExpired &&
-			!d.ExpiresAt.After(before)
-		if gone {
-			n++
-		}
-		return gone
-	})
-	return n, nil
-}
-
-func (r *delegations) PruneIdle(_ context.Context, before time.Time) (int64, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var n int64
-	r.rows = slices.DeleteFunc(r.rows, func(d delegation.Delegation) bool {
-		gone := d.StreamID == 0 && d.Status == delegation.StatusExpired &&
-			!d.UpdatedAt.After(before)
-		if gone {
-			n++
-		}
-		return gone
-	})
-	return n, nil
 }
 
 func (r *delegations) newest(fingerprint string, scripts []string) int {

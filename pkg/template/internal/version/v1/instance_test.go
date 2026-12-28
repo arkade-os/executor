@@ -251,35 +251,6 @@ func TestInstantiateRefusesNonClosureEmulatorLeaf(t *testing.T) {
 	require.ErrorIs(t, err, failure.ErrUnsupported)
 }
 
-func testKey(t testing.TB, n int) *btcec.PublicKey {
-	t.Helper()
-	var b [32]byte
-	b[31] = byte(n)
-	_, pub := btcec.PrivKeyFromBytes(b[:])
-	return pub
-}
-
-func testKeys(t testing.TB) model.Keys {
-	t.Helper()
-	return model.Keys{
-		Operator: testKey(t, 1), Emulator: testKey(t, 3), BatchCosigner: testKey(t, 1),
-	}
-}
-
-func parseDoc(t *testing.T, doc []byte) *Template {
-	t.Helper()
-	tmpl, err := Parse(doc, nil)
-	require.NoError(t, err)
-	return tmpl
-}
-
-func parseFixture(t *testing.T, name string) *Template {
-	t.Helper()
-	tmpl, err := Parse(fixture(t, name), artifacts(t))
-	require.NoError(t, err)
-	return tmpl
-}
-
 // ownedSource's packet 2 holds packet and its script is tmpl's contract for owner.
 func ownedSource(t *testing.T, tmpl *Template, packet, owner *btcec.PublicKey) *model.Source {
 	t.Helper()

@@ -58,9 +58,9 @@ func (t *Template) Canonical() ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", failure.ErrInvalidTemplate, err)
 	}
-	v, err := jcsDecode(b)
+	v, err := jcs.Decode(b)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", failure.ErrInvalidTemplate, err)
 	}
 	b, err = jcs.Canonical(v)
 	if err != nil {
@@ -69,14 +69,61 @@ func (t *Template) Canonical() ([]byte, error) {
 	return b, nil
 }
 
-// jcsDecode decodes strictly; a number the canonical form cannot carry is refused up front.
-func jcsDecode(doc []byte) (any, error) {
-	v, err := jcs.Decode(doc)
-	if err == nil {
-		err = jcs.CheckNumbers(v)
+func (b Binding) MarshalJSON() ([]byte, error) {
+	switch {
+	case b.Int != nil:
+		return json.Marshal(*b.Int)
+	case b.Bool != nil:
+		return json.Marshal(*b.Bool)
+	case b.Str != nil:
+		return json.Marshal(*b.Str)
+	case b.Program != nil:
+		return json.Marshal(map[string]string{"program": *b.Program})
 	}
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", failure.ErrInvalidTemplate, err)
+	return nil, fmt.Errorf("empty binding")
+}
+
+func (iv IntOrVar) MarshalJSON() ([]byte, error) {
+	if iv.Int != nil {
+		return json.Marshal(*iv.Int)
 	}
-	return v, nil
+	return json.Marshal("<" + iv.Var + ">")
+}
+
+func (l Locking) MarshalJSON() ([]byte, error) {
+	switch {
+	case l.Script != nil:
+		return json.Marshal(*l.Script.Str)
+	case l.Contract != nil:
+		return json.Marshal(map[string]*Construction{"contract": l.Contract})
+	}
+	return json.Marshal(map[string]string{"from": l.From})
+}
+
+func (v Value) MarshalJSON() ([]byte, error) {
+	if v.List {
+		return json.Marshal(v.Draws)
+	}
+	return json.Marshal(v.Draws[0])
+}
+
+func (s Sealed) MarshalJSON() ([]byte, error) {
+	if s.Scheme == "" {
+		return json.Marshal(s.Name)
+	}
+	return json.Marshal(map[string]string{"name": s.Name, "scheme": s.Scheme})
+}
+
+func (c Control) MarshalJSON() ([]byte, error) {
+	if c.Issue != "" {
+		return json.Marshal(map[string]string{"issue": c.Issue})
+	}
+	return json.Marshal(c.Asset)
+}
+
+func (r DefinitionRef) MarshalJSON() ([]byte, error) {
+	if r.Def == nil {
+		return json.Marshal(map[string]string{"artifact": r.Artifact})
+	}
+	return json.Marshal(r.Def.Canonical())
 }

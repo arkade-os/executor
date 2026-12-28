@@ -28,7 +28,7 @@ func syncVtxos(
 		switch {
 		case ok && v.Spent:
 			delete(known, v.Outpoint)
-			changes = append(changes, spend(c, v.SpentBy))
+			changes = append(changes, spentBy(c, v.SpentBy))
 		case !ok && !v.Spent:
 			c = delegation.Coin{
 				Outpoint: v.Outpoint, Script: v.Script, Amount: v.Amount, ExpiresAt: v.ExpiresAt,
@@ -42,7 +42,7 @@ func syncVtxos(
 	if complete {
 		for _, c := range w.Coins {
 			if _, ok := known[c.Outpoint]; ok && !listed[c.Outpoint] {
-				changes = append(changes, spend(c, ""))
+				changes = append(changes, spentBy(c, ""))
 			}
 		}
 	}
@@ -81,7 +81,7 @@ func syncUtxos(
 	}
 	for _, c := range w.Coins {
 		if !listed[c.Outpoint] {
-			changes = append(changes, spend(c, ""))
+			changes = append(changes, spentBy(c, ""))
 		}
 	}
 	return changes
@@ -119,7 +119,7 @@ func heldBy(c delegation.Coin, owner delegation.Claim) delegation.Coin {
 	return c
 }
 
-func spend(c delegation.Coin, by string) delegation.Coin {
+func spentBy(c delegation.Coin, by string) delegation.Coin {
 	c.Status, c.SpentBy = delegation.Spent, by
 	return c
 }

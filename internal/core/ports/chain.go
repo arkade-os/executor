@@ -12,9 +12,6 @@ import (
 // ErrDisconnected says the chain server cannot be reached; the watcher keeps reconnecting.
 var ErrDisconnected = errors.New("chain server disconnected")
 
-// MaxChainScripts is how many scripts the chain watcher subscribes or lists in one round trip.
-const MaxChainScripts = 345
-
 // ChainWatcher reports the unspent outputs at onchain scripts, by query and by push.
 type ChainWatcher interface {
 	// Subscribe follows the scripts and the tip; an empty list is allowed and grows through Update.
