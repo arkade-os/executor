@@ -56,31 +56,57 @@ func TestUsableRefusesADisabledTemplate(t *testing.T) {
 }
 
 func TestRecordOutcome(t *testing.T) {
-	s, _, repo, tpl := newService(t)
-	record := func(success bool) bool {
-		t.Helper()
-		disabled, err := s.RecordOutcome(t.Context(), tpl.ID, success, 3)
-		require.NoError(t, err)
-		return disabled
+	const maxFailures = 3
+	active, disabled := registry.TemplateStatusActive, registry.TemplateStatusDisabled
+	fixtures := []struct {
+		name         string
+		status       string
+		failures     int
+		success      bool
+		disables     bool
+		wantStatus   string
+		wantFailures int
+	}{
+		{
+			name: "a failure below the maximum", status: active, failures: 1,
+			wantStatus: active, wantFailures: 2,
+		},
+		{
+			name: "a success resets the count", status: active, failures: 2, success: true,
+			wantStatus: active,
+		},
+		{
+			name: "the failure that reaches the maximum", status: active, failures: 2,
+			disables: true, wantStatus: disabled, wantFailures: 3,
+		},
+		{
+			name: "a failure above a maximum lowered since", status: active, failures: 5,
+			disables: true, wantStatus: disabled, wantFailures: 6,
+		},
+		{
+			name: "a failure of a template its failures disabled", status: disabled, failures: 3,
+			wantStatus: disabled, wantFailures: 4,
+		},
+		{
+			name:   "the maximum reached by a template disabled by hand",
+			status: disabled, failures: 2, wantStatus: disabled, wantFailures: 3,
+		},
+		{
+			name: "a success does not enable", status: disabled, failures: 3, success: true,
+			wantStatus: disabled,
+		},
 	}
-
-	record(false)
-	record(false)
-	require.Equal(t, 2, repo.t.Failures)
-	record(true)
-	require.Zero(t, repo.t.Failures, "a success resets the count")
-
-	for range 2 {
-		require.False(t, record(false))
-		require.Equal(t, registry.TemplateStatusActive, repo.t.Status)
+	for _, f := range fixtures {
+		t.Run(f.name, func(t *testing.T) {
+			s, _, repo, tpl := newService(t)
+			repo.t.Status, repo.t.Failures = f.status, f.failures
+			got, err := s.RecordOutcome(t.Context(), tpl.ID, f.success, maxFailures)
+			require.NoError(t, err)
+			require.Equal(t, f.disables, got)
+			require.Equal(t, f.wantStatus, repo.t.Status)
+			require.Equal(t, f.wantFailures, repo.t.Failures)
+		})
 	}
-	require.True(t, record(false))
-	require.Equal(t, 3, repo.t.Failures)
-	require.Equal(t, registry.TemplateStatusDisabled, repo.t.Status)
-	require.False(t, record(true))
-	require.Equal(
-		t, registry.TemplateStatusDisabled, repo.t.Status, "an outcome does not enable it",
-	)
 }
 
 func TestRegisterArtifactCapUnderConcurrency(t *testing.T) {

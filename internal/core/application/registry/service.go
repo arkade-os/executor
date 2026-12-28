@@ -147,21 +147,23 @@ func (s *Service) SetTemplateStatus(ctx context.Context, id, status string) erro
 func (s *Service) RecordOutcome(
 	ctx context.Context, id string, success bool, maxFailures int,
 ) (bool, error) {
-	t, err := s.updateTemplate(ctx, id, func(t *registry.Template) error {
+	var disabled bool
+	_, err := s.updateTemplate(ctx, id, func(t *registry.Template) error {
 		if success {
 			t.Failures = 0
 			return nil
 		}
 		t.Failures++
-		if t.Failures >= maxFailures {
+		if t.Failures >= maxFailures && t.Status != registry.TemplateStatusDisabled {
 			t.Status = registry.TemplateStatusDisabled
+			disabled = true
 		}
 		return nil
 	})
 	if err != nil {
 		return false, err
 	}
-	return t.Status == registry.TemplateStatusDisabled && t.Failures == maxFailures, nil
+	return disabled, nil
 }
 
 func (s *Service) DeleteTemplate(ctx context.Context, id string) error {
