@@ -126,6 +126,39 @@ func TestDefaultOnchainHTLCClaimPaysTheReceiver(t *testing.T) {
 	require.Zero(t, failures(t, d, templateID))
 }
 
+func TestDefaultOnchainHTLCClaimRequiresExactFunding(t *testing.T) {
+	d := Start(
+		t, WithSealingKey, WithDefaultTemplates, WithTemplateMaxFailures(1),
+		WithRetryDelay(100*time.Millisecond),
+	)
+	templateID := defaultTemplate(t, "htlc_onchain_v2.json")
+	sw := newHTLC(t, d, templateID)
+	program := bytes.Repeat([]byte{7}, 20)
+	receiver := append([]byte{0, 20}, program...)
+	sw.variables["receiver_version"] = ScriptNum(0)
+	sw.variables["receiver_program"] = hex.EncodeToString(program)
+	sw.variables["receiver_script"] = hex.EncodeToString(receiver)
+	sw.variables["claim_fee_cap_sat"] = ScriptNum(1_000)
+	w := registerDelegationWith(t, d, templateID, sw.variables)
+
+	d.Chain.Fund(w.Inputs[0].Script, 11_001)
+	d.Chain.Mine(1)
+	require.Eventually(t, func() bool {
+		return len(listAttempts(t, d, w.ID)) > 1
+	}, 5*time.Second, 50*time.Millisecond)
+	require.Empty(t, d.Chain.Broadcasts())
+	require.Equal(t, "active", getTemplate(t, d, templateID).Status)
+
+	funded := d.Chain.Fund(w.Inputs[0].Script, 11_000)
+	d.Chain.Mine(1)
+	claimed := waitAttempts(t, d, w.ID, 1, "succeeded")
+	require.Equal(t, []string{funded}, claimed[0].Coins)
+	txs := d.Chain.Broadcasts()
+	require.Len(t, txs, 1)
+	require.Equal(t, receiver, txs[0].TxOut[0].PkScript)
+	require.EqualValues(t, 10_000, txs[0].TxOut[0].Value)
+}
+
 func TestDefaultOnchainHTLCClaimSkipsACoinThatCannotPayTheFee(t *testing.T) {
 	d := Start(
 		t, WithSealingKey, WithDefaultTemplates, WithTemplateMaxFailures(1),

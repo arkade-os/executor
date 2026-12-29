@@ -6,8 +6,8 @@ Alpha software: use at your own risk.
 a delegation on the addresses of its template inputs; every spend is co-signed only if it satisfies
 the template's covenant, by arkd's signer.
 
-The default templates are registered at startup: `renew`, `board` (non-interactive boarding), `htlc`
-and `htlc_onchain` (the receiver's claim of an HTLC, virtual or onchain), and `collab_exit` (a
+The default templates are registered at startup: `renew`, `board` (non-interactive boarding), `htlc`,
+`htlc_onchain` and `htlc_onchain_v2` (the receiver's claim of an HTLC), and `collab_exit` (a
 non-interactive collaborative exit to a segwit address).
 
 ## Emulation
@@ -42,6 +42,14 @@ onchain after one confirmation and for a fee of at most `claim_fee_cap_sat`. The
 coin arkd would refuse to claim: one below `min_claim_sat` or holding less than `min_asset_amount`
 of the asset, and onchain one below `min_claim_sat` plus `claim_fee_cap_sat` or locked with a
 `min_asset_amount`.
+
+For an exact bitcoin deposit, `htlc_onchain_v2` pays `min_claim_sat` to the full `receiver_script`.
+The contract commits to `receiver_version` and `receiver_program` together. Supply the witness
+version and program for P2WPKH, P2WSH or P2TR, or -1 and SHA256 of the entire script for P2PKH or
+P2SH. Fund exactly `min_claim_sat + claim_fee_cap_sat` and set `min_asset_amount` to zero.
+This template opts into `fees.exact`, which spends the full positive fee budget as a miner fee
+even when the estimate is lower. A higher estimate prevents the claim. Only onchain templates
+can opt in. Existing delegations keep their original fee and payout rules.
 
 ## Compiler artifacts
 

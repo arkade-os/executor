@@ -118,7 +118,11 @@ func (t *Template) checkRanges(vars map[string][]byte, skipSealed bool) error {
 		}
 	}
 	if t.fee != nil {
-		return check(t.fee.max, 0, asm.MaxScriptNum)
+		var minFee int64
+		if t.fee.exact {
+			minFee = 1
+		}
+		return check(t.fee.max, minFee, asm.MaxScriptNum)
 	}
 	return nil
 }

@@ -1004,7 +1004,7 @@ function transactionPicture(t) {
       <div class="arrow"></div>
       <div class="action"><div class="about sends">${esc(SENDS[d.type] || d.type)}</div><div class="disc">${esc(templateKind(t))}</div><div class="about">
         ${signers.length ? `<span>cosigned by ${esc(signers.map((x) => SIGNERS[x].who).join(' and '))}</span>` : ''}
-        ${d.fees ? `<span>at most ${intOrVariable(d.fees.max, sats)} of ${ref(d.fees.from)} may leave as fees</span>` : ''}</div></div>
+        ${d.fees ? `<span>${d.fees.exact ? 'exactly' : 'at most'} ${intOrVariable(d.fees.max, sats)} of ${ref(d.fees.from)} may leave as fees</span>` : ''}</div></div>
       <div class="arrow"></div>
       <div class="group"><div class="gt">Outputs<span>the coins the transaction creates</span></div>${outs.map(([, html]) => html).join('')}</div>
     </div></div>`;
@@ -1030,7 +1030,7 @@ async function templateDetail(id) {
       <div><dt>Registered</dt><dd>${at(t.createdAt)}</dd></div>
       <div><dt>Sends</dt><dd>${esc(SENDS[t.type] || t.type)} <span class="mono muted">${esc(t.type)}</span></dd></div>
       <div><dt>Registered by</dt><dd>${triggered ? 'a stream, for each match of its trigger' : 'clients, as delegations'}</dd></div>
-      <div><dt>Fees</dt><dd>${d.fees ? `from ${mono(d.fees.from)}, at most ${intOrVariable(d.fees.max, sats)} may leave` : t.type === 'virtual' ? 'none: the outputs take the whole input' : 'none'}</dd></div>
+      <div><dt>Fees</dt><dd>${d.fees ? `from ${mono(d.fees.from)}, ${d.fees.exact ? 'exactly' : 'at most'} ${intOrVariable(d.fees.max, sats)} may leave` : t.type === 'virtual' ? 'none: the outputs take the whole input' : 'none'}</dd></div>
       <div><dt>Packets of the spent coins</dt><dd>${packetsText(d.packets)}</dd></div>
     </dl></section>
     <section class="panel"><div class="ph"><h3>The transaction</h3><span class="aside">the one spend this template describes; the contract still decides whether it is allowed</span></div>

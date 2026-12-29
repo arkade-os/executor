@@ -2,6 +2,7 @@ package v1
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -676,6 +677,94 @@ func TestHTLCOnchainCovenant(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHTLCOnchainDestinations(t *testing.T) {
+	tmpl := arkdDefault(t, "htlc_onchain_v2.json")
+	require.Equal(t, "e3fd7b06a1e4e71b75bdb4a04a3a22895d96ec1234fc2921d3228df6bf7cfd01", tmpl.ID())
+	key := testKey(t, 6).SerializeCompressed()[1:]
+	short := key[:20]
+	for _, dest := range []struct {
+		name    string
+		version int64
+		script  []byte
+	}{
+		{"P2TR", 1, append([]byte{0x51, 32}, key...)},
+		{"P2WPKH", 0, append([]byte{0, 20}, short...)},
+		{"P2WSH", 0, append([]byte{0, 32}, key...)},
+		{"P2SH", -1, append(append([]byte{0xa9, 20}, short...), 0x87)},
+		{"P2PKH", -1, append(append([]byte{0x76, 0xa9, 20}, short...), 0x88, 0xac)},
+	} {
+		t.Run(dest.name, func(t *testing.T) {
+			vars := htlcVariables(t, 99_500, 500)
+			vars["receiver_script"] = dest.script
+			vars["receiver_version"] = asm.ScriptNum(dest.version)
+			vars["receiver_program"] = dest.script[2:]
+			if dest.version == -1 {
+				digest := sha256.Sum256(dest.script)
+				vars["receiver_program"] = digest[:]
+			}
+			htlc := sourceWith(t, 100_000)
+			lockTo(htlc, instantiateWith(t, tmpl, vars).PkScript(0))
+			inst := instantiateWith(t, tmpl, vars, htlc)
+			build := func(estimate uint64) (*model.Action, error) {
+				return inst.Build([]*model.Source{htlc}, model.Fee{
+					Dust: 330, Onchain: func(int) uint64 { return estimate },
+				})
+			}
+			act, err := build(400)
+			require.NoError(t, err)
+			require.EqualValues(t, 500, act.Fee)
+			require.Equal(t, wire.NewTxOut(99_500, dest.script), act.Tx.UnsignedTx.TxOut[0])
+			require.NoError(t, spendEdited(t, act, htlc, nil))
+			for _, delta := range []int64{-1, 1} {
+				require.Error(t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) {
+					tx.TxOut[0].Value += delta
+				}))
+				act.Tx.Inputs[0].WitnessUtxo.Value += delta
+				require.Error(t, spendEdited(t, act, htlc, nil))
+				act.Tx.Inputs[0].WitnessUtxo.Value -= delta
+			}
+			require.Error(t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) {
+				tx.TxOut[0].PkScript[10] ^= 1
+			}))
+			if len(dest.script) == 34 {
+				require.Error(t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) {
+					tx.TxOut[0].PkScript[0] ^= 0x51
+				}))
+			}
+			_, err = build(501)
+			require.ErrorIs(t, err, failure.ErrUnaffordable)
+		})
+	}
+}
+
+func TestHTLCOnchainExactFunding(t *testing.T) {
+	tmpl := arkdDefault(t, "htlc_onchain_v2.json")
+	vars := htlcVariables(t, 99_500, 500)
+	vars["receiver_version"] = asm.ScriptNum(1)
+	vars["receiver_script"] = append([]byte{0x51, 32}, vars["receiver_program"]...)
+	for _, tc := range []struct {
+		funding int64
+		asset   int64
+	}{
+		{99_999, 0}, {100_001, 0}, {100_000, 1},
+	} {
+		vars["min_asset_amount"] = asm.ScriptNum(tc.asset)
+		htlc := sourceWith(t, tc.funding)
+		lockTo(htlc, instantiateWith(t, tmpl, vars).PkScript(0))
+		_, err := instantiateWith(t, tmpl, vars, htlc).Build(
+			[]*model.Source{htlc}, model.Fee{Dust: 330, Onchain: func(int) uint64 { return 400 }},
+		)
+		require.ErrorIs(t, err, failure.ErrIneligible, "%+v", tc)
+	}
+	vars["min_asset_amount"] = asm.ScriptNum(0)
+	vars["claim_fee_cap_sat"] = asm.ScriptNum(0)
+	_, err := tmpl.Instantiate(model.Context{
+		Keys: model.Keys{Operator: testKey(t, 3)}, Variables: vars,
+		Decrypt: func(ciphertext []byte) ([]byte, error) { return ciphertext, nil },
+	})
+	require.ErrorIs(t, err, failure.ErrInvalidVariables)
 }
 
 func TestNonInteractiveClaimAddress(t *testing.T) {

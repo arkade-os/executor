@@ -12,8 +12,9 @@ import (
 )
 
 type fee struct {
-	from int
-	max  intValue
+	from  int
+	max   intValue
+	exact bool
 }
 
 // maxFeeRounds bounds the search for an intent fee that prices its own outputs.
@@ -27,7 +28,7 @@ func (c *compiler) fees() error {
 	if c.t.typ == model.Virtual {
 		return bad("an offchain template has no fees")
 	}
-	f := &fee{}
+	f := &fee{exact: s.Exact}
 	var err error
 	if f.from, err = c.inputIndex(s.From, "fees"); err != nil {
 		return err

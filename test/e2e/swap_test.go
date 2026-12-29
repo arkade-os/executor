@@ -26,6 +26,7 @@ import (
 	"github.com/btcsuite/btcd/address/v2"
 	"github.com/btcsuite/btcd/btcec/v2/schnorr"
 	"github.com/btcsuite/btcd/chaincfg/v2"
+	"github.com/btcsuite/btcd/txscript/v2"
 	"github.com/stretchr/testify/require"
 )
 
@@ -135,21 +136,38 @@ func TestDefaultHTLCClaimSkipsACoinWithoutTheAsset(t *testing.T) {
 
 func TestDefaultOnchainHTLCClaim(t *testing.T) {
 	d := start(t)
-	for _, def := range defaultTemplates(t, "htlc_onchain.json") {
+	v2 := defaultTemplate(t, "htlc_onchain_v2.json")
+	defs := append(defaultTemplates(t, "htlc_onchain.json"), compiledDefault{"v2 P2WPKH", v2})
+	for _, def := range defs {
 		t.Run(def.compiler, func(t *testing.T) {
 			swap := newHTLC(t, d, def.templateID)
 			swap.variables["min_claim_sat"] = daemon.ScriptNum(18_000)
 			swap.variables["claim_fee_cap_sat"] = daemon.ScriptNum(2_000)
+			var addr address.Address
+			var err error
+			if def.templateID == v2 {
+				hash := make([]byte, 20)
+				_, err = rand.Read(hash)
+				require.NoError(t, err)
+				addr, err = address.NewAddressWitnessPubKeyHash(hash, &chaincfg.RegressionNetParams)
+				require.NoError(t, err)
+				swap.receiverScript, err = txscript.PayToAddrScript(addr)
+				require.NoError(t, err)
+				swap.variables["receiver_version"] = daemon.ScriptNum(0)
+				swap.variables["receiver_program"] = hex.EncodeToString(hash)
+				swap.variables["receiver_script"] = hex.EncodeToString(swap.receiverScript)
+			} else {
+				addr, err = address.NewAddressTaproot(
+					swap.receiverScript[2:], &chaincfg.RegressionNetParams,
+				)
+				require.NoError(t, err)
+			}
 
 			w := registerDelegation(t, d, def.templateID, swap.variables)
 			faucet(t, w.Inputs[0].Address, 20_000)
 			oneSucceeded(t, d, w.Id)
 			mine(t, 1)
 
-			addr, err := address.NewAddressTaproot(
-				swap.receiverScript[2:], &chaincfg.RegressionNetParams,
-			)
-			require.NoError(t, err)
 			var paid []struct {
 				Txid  string `json:"txid"`
 				Value int64  `json:"value"`
@@ -158,13 +176,22 @@ func TestDefaultOnchainHTLCClaim(t *testing.T) {
 				getJSON(t, explorerURL+"/address/"+addr.EncodeAddress()+"/utxo", &paid)
 				return len(paid) == 1
 			}, 30*time.Second, time.Second, "the receiver was not paid")
-			require.GreaterOrEqual(t, paid[0].Value, int64(18_000))
+			if def.templateID == v2 {
+				require.EqualValues(t, 18_000, paid[0].Value)
+			} else {
+				require.GreaterOrEqual(t, paid[0].Value, int64(18_000))
+			}
 			var claimTx struct {
 				Vin []struct {
 					Witness []string `json:"witness"`
 				} `json:"vin"`
+				Vout []struct {
+					ScriptPubKey string `json:"scriptpubkey"`
+				} `json:"vout"`
 			}
 			getJSON(t, explorerURL+"/tx/"+paid[0].Txid, &claimTx)
+			require.NotEmpty(t, claimTx.Vout)
+			require.Equal(t, hex.EncodeToString(swap.receiverScript), claimTx.Vout[0].ScriptPubKey)
 			require.Contains(
 				t, claimTx.Vin[0].Witness, hex.EncodeToString(swap.preimage),
 				"the claim reveals the preimage",
