@@ -679,9 +679,13 @@ func TestHTLCOnchainCovenant(t *testing.T) {
 	}
 }
 
-func TestHTLCOnchainDestinations(t *testing.T) {
+func TestIDHTLCOnchainV2(t *testing.T) {
 	tmpl := arkdDefault(t, "htlc_onchain_v2.json")
 	require.Equal(t, "e3fd7b06a1e4e71b75bdb4a04a3a22895d96ec1234fc2921d3228df6bf7cfd01", tmpl.ID())
+}
+
+func TestBuildHTLCOnchainV2Destinations(t *testing.T) {
+	tmpl := arkdDefault(t, "htlc_onchain_v2.json")
 	key := testKey(t, 6).SerializeCompressed()[1:]
 	short := key[:20]
 	for _, dest := range []struct {
@@ -717,13 +721,23 @@ func TestHTLCOnchainDestinations(t *testing.T) {
 			require.EqualValues(t, 500, act.Fee)
 			require.Equal(t, wire.NewTxOut(99_500, dest.script), act.Tx.UnsignedTx.TxOut[0])
 			require.NoError(t, spendEdited(t, act, htlc, nil))
-			for _, delta := range []int64{-1, 1} {
-				require.Error(t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) {
-					tx.TxOut[0].Value += delta
-				}))
-				act.Tx.Inputs[0].WitnessUtxo.Value += delta
-				require.Error(t, spendEdited(t, act, htlc, nil))
-				act.Tx.Inputs[0].WitnessUtxo.Value -= delta
+			for _, tc := range []struct {
+				name  string
+				delta int64
+			}{
+				{"one satoshi short", -1},
+				{"one satoshi over", 1},
+			} {
+				t.Run("payout "+tc.name, func(t *testing.T) {
+					require.Error(t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) {
+						tx.TxOut[0].Value += tc.delta
+					}))
+				})
+				t.Run("funding "+tc.name, func(t *testing.T) {
+					act.Tx.Inputs[0].WitnessUtxo.Value += tc.delta
+					t.Cleanup(func() { act.Tx.Inputs[0].WitnessUtxo.Value -= tc.delta })
+					require.Error(t, spendEdited(t, act, htlc, nil))
+				})
 			}
 			require.Error(t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) {
 				tx.TxOut[0].PkScript[10] ^= 1
@@ -739,29 +753,35 @@ func TestHTLCOnchainDestinations(t *testing.T) {
 	}
 }
 
-func TestHTLCOnchainExactFunding(t *testing.T) {
+func TestBuildHTLCOnchainV2RefusesIneligibleCoins(t *testing.T) {
 	tmpl := arkdDefault(t, "htlc_onchain_v2.json")
-	vars := htlcVariables(t, 99_500, 500)
-	vars["receiver_version"] = asm.ScriptNum(1)
-	vars["receiver_script"] = append([]byte{0x51, 32}, vars["receiver_program"]...)
 	for _, tc := range []struct {
+		name    string
 		funding int64
 		asset   int64
 	}{
-		{99_999, 0}, {100_001, 0}, {100_000, 1},
+		{"funding one satoshi short", 99_999, 0},
+		{"funding one satoshi over", 100_001, 0},
+		{"an asset minimum", 100_000, 1},
 	} {
-		vars["min_asset_amount"] = asm.ScriptNum(tc.asset)
-		htlc := sourceWith(t, tc.funding)
-		lockTo(htlc, instantiateWith(t, tmpl, vars).PkScript(0))
-		_, err := instantiateWith(t, tmpl, vars, htlc).Build(
-			[]*model.Source{htlc}, model.Fee{Dust: 330, Onchain: func(int) uint64 { return 400 }},
-		)
-		require.ErrorIs(t, err, failure.ErrIneligible, "%+v", tc)
+		t.Run(tc.name, func(t *testing.T) {
+			vars := htlcOnchainV2Variables(t, 500)
+			vars["min_asset_amount"] = asm.ScriptNum(tc.asset)
+			htlc := sourceWith(t, tc.funding)
+			lockTo(htlc, instantiateWith(t, tmpl, vars).PkScript(0))
+			_, err := instantiateWith(t, tmpl, vars, htlc).Build(
+				[]*model.Source{htlc},
+				model.Fee{Dust: 330, Onchain: func(int) uint64 { return 400 }},
+			)
+			require.ErrorIs(t, err, failure.ErrIneligible)
+		})
 	}
-	vars["min_asset_amount"] = asm.ScriptNum(0)
-	vars["claim_fee_cap_sat"] = asm.ScriptNum(0)
+}
+
+func TestInstantiateHTLCOnchainV2RefusesZeroFeeCap(t *testing.T) {
+	tmpl := arkdDefault(t, "htlc_onchain_v2.json")
 	_, err := tmpl.Instantiate(model.Context{
-		Keys: model.Keys{Operator: testKey(t, 3)}, Variables: vars,
+		Keys: model.Keys{Operator: testKey(t, 3)}, Variables: htlcOnchainV2Variables(t, 0),
 		Decrypt: func(ciphertext []byte) ([]byte, error) { return ciphertext, nil },
 	})
 	require.ErrorIs(t, err, failure.ErrInvalidVariables)
@@ -1509,6 +1529,14 @@ func htlcVariables(t *testing.T, minClaimSat, claimFeeCapSat int64) map[string][
 		"asset_gidx":         asm.ScriptNum(0),
 		"min_asset_amount":   asm.ScriptNum(0),
 	}
+}
+
+func htlcOnchainV2Variables(t *testing.T, feeCap int64) map[string][]byte {
+	t.Helper()
+	vars := htlcVariables(t, 99_500, feeCap)
+	vars["receiver_version"] = asm.ScriptNum(1)
+	vars["receiver_script"] = append([]byte{0x51, 32}, vars["receiver_program"]...)
+	return vars
 }
 
 func instantiateWith(
