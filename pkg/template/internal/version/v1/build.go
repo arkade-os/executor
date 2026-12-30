@@ -115,6 +115,7 @@ func (i *Instance) BuildCoins(
 		}
 		act.Fee = fee.Onchain(vsize(tx, spends))
 		if t.fee != nil && t.fee.exact {
+			// Preserve an estimate above the cap so allocate rejects an underpriced claim.
 			act.Fee = max(act.Fee, i.feeCap())
 		}
 		if a, err = i.allocate(d, sources, act.Fee, fee.Dust); err != nil {

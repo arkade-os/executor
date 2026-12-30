@@ -1,6 +1,8 @@
 package v1
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"math"
@@ -9,7 +11,10 @@ import (
 	"github.com/arkade-os/executor/pkg/template/internal/asm"
 	"github.com/arkade-os/executor/pkg/template/internal/failure"
 	"github.com/arkade-os/executor/pkg/template/internal/version/v1/schema"
+	"github.com/btcsuite/btcd/txscript/v2"
 )
+
+const onchainHTLCV2ID = "e3fd7b06a1e4e71b75bdb4a04a3a22895d96ec1234fc2921d3228df6bf7cfd01"
 
 type intValue struct {
 	literal  int64
@@ -83,11 +88,34 @@ func (t *Template) validateVariables(vars map[string][]byte, skipSealed bool) er
 			return fmt.Errorf("%w: variable %q: %v", failure.ErrInvalidVariables, n, err)
 		}
 	}
-	if err := t.checkRanges(vars, skipSealed); err != nil {
-		return err
+	if t.ID() == onchainHTLCV2ID && !matchesHTLCReceiver(vars) {
+		return fmt.Errorf("%w: HTLC receiver script mismatch", failure.ErrInvalidVariables)
 	}
+	return t.checkRanges(vars, skipSealed)
+}
 
-	return nil
+func matchesHTLCReceiver(vars map[string][]byte) bool {
+	script, program := vars["receiver_script"], vars["receiver_program"]
+	version, err := asm.ParseScriptNum(vars["receiver_version"])
+	if err != nil {
+		return false
+	}
+	switch version {
+	case -1:
+		if !txscript.IsPayToPubKeyHash(script) && !txscript.IsPayToScriptHash(script) {
+			return false
+		}
+		hash := sha256.Sum256(script)
+		return bytes.Equal(hash[:], program)
+	case 0:
+		wpkh := txscript.IsPayToWitnessPubKeyHash(script)
+		wsh := txscript.IsPayToWitnessScriptHash(script)
+		return (wpkh || wsh) && bytes.Equal(script[2:], program)
+	case 1:
+		return txscript.IsPayToTaproot(script) && bytes.Equal(script[2:], program)
+	default:
+		return false
+	}
 }
 
 func (t *Template) checkRanges(vars map[string][]byte, skipSealed bool) error {

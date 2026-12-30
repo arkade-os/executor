@@ -681,7 +681,7 @@ func TestHTLCOnchainCovenant(t *testing.T) {
 
 func TestIDHTLCOnchainV2(t *testing.T) {
 	tmpl := arkdDefault(t, "htlc_onchain_v2.json")
-	require.Equal(t, "e3fd7b06a1e4e71b75bdb4a04a3a22895d96ec1234fc2921d3228df6bf7cfd01", tmpl.ID())
+	require.Equal(t, onchainHTLCV2ID, tmpl.ID())
 }
 
 func TestBuildHTLCOnchainV2Destinations(t *testing.T) {
@@ -742,7 +742,7 @@ func TestBuildHTLCOnchainV2Destinations(t *testing.T) {
 			require.Error(t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) {
 				tx.TxOut[0].PkScript[10] ^= 1
 			}))
-			if len(dest.script) == 34 {
+			if dest.version >= 0 {
 				require.Error(t, spendEdited(t, act, htlc, func(tx *wire.MsgTx) {
 					tx.TxOut[0].PkScript[0] ^= 0x51
 				}))
@@ -785,6 +785,66 @@ func TestInstantiateHTLCOnchainV2RefusesZeroFeeCap(t *testing.T) {
 		Decrypt: func(ciphertext []byte) ([]byte, error) { return ciphertext, nil },
 	})
 	require.ErrorIs(t, err, failure.ErrInvalidVariables)
+}
+
+func TestInstantiateHTLCOnchainV2RefusesMismatchedReceiver(t *testing.T) {
+	tmpl := arkdDefault(t, "htlc_onchain_v2.json")
+	long := bytes.Repeat([]byte{7}, 32)
+	short := long[:20]
+	pkh := append(append([]byte{0x76, 0xa9, 20}, short...), 0x88, 0xac)
+	sh := append(append([]byte{0xa9, 20}, short...), 0x87)
+	pkhHash, shHash := sha256.Sum256(pkh), sha256.Sum256(sh)
+	unsupported := []byte{0x6a}
+	unsupportedHash := sha256.Sum256(unsupported)
+	for _, tc := range []struct {
+		name    string
+		script  []byte
+		version int64
+		program []byte
+	}{
+		{"P2WPKH wrong version", append([]byte{0, 20}, short...), 1, short},
+		{"P2WPKH wrong program", append([]byte{0, 20}, short...), 0, make([]byte, 20)},
+		{"P2WSH as taproot", append([]byte{0, 32}, long...), 1, long},
+		{"taproot as P2WSH", append([]byte{0x51, 32}, long...), 0, long},
+		{"P2PKH with P2SH digest", pkh, -1, shHash[:]},
+		{"P2SH with P2PKH digest", sh, -1, pkhHash[:]},
+		{"P2SH with payload only", sh, -1, short},
+		{"P2PKH wrong version", pkh, 0, pkhHash[:]},
+		{"unsupported legacy script", unsupported, -1, unsupportedHash[:]},
+		{"malformed witness push", append([]byte{0, 32}, short...), 0, short},
+		{"unsupported witness version", append([]byte{0x52, 32}, long...), 2, long},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vars := htlcVariables(t, 99_500, 500)
+			vars["receiver_script"] = tc.script
+			vars["receiver_version"] = asm.ScriptNum(tc.version)
+			vars["receiver_program"] = tc.program
+			_, err := tmpl.Instantiate(model.Context{
+				Keys: model.Keys{Operator: testKey(t, 3)}, Variables: vars,
+				Decrypt: func(ciphertext []byte) ([]byte, error) { return ciphertext, nil },
+			})
+			require.ErrorIs(t, err, failure.ErrInvalidVariables)
+		})
+	}
+}
+
+func TestBindHTLCOnchainV2ChecksOnlyTheStockTemplate(t *testing.T) {
+	stock := arkdDefault(t, "htlc_onchain_v2.json")
+	doc := edited(t, fixture(t, "htlc_onchain_v2.json"), func(m map[string]any) {
+		schedule := m["delegation"].(map[string]any)["schedule"].(map[string]any)
+		schedule["htlc"].(map[string]any)["min_confirmations"] = 2
+	})
+	other, err := Parse(doc, artifacts(t))
+	require.NoError(t, err)
+	require.NotEqual(t, stock.ID(), other.ID())
+	require.Equal(t, stock.SpendID(), other.SpendID())
+	vars := htlcOnchainV2Variables(t, 500)
+	vars["receiver_script"][2] ^= 1
+	b := model.Bindings{Keys: model.Keys{Operator: testKey(t, 3)}, Variables: vars}
+	_, err = stock.Bind(b)
+	require.ErrorIs(t, err, failure.ErrInvalidVariables)
+	_, err = other.Bind(b)
+	require.NoError(t, err)
 }
 
 func TestNonInteractiveClaimAddress(t *testing.T) {
