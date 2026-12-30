@@ -130,8 +130,9 @@ type Control struct {
 }
 
 type Fees struct {
-	From string   `json:"from"` // an input name
-	Max  IntOrVar `json:"max"`  // 0..MaxScriptNum or an int variable
+	From  string   `json:"from"` // an input name
+	Max   IntOrVar `json:"max"`  // 0..MaxScriptNum or an int variable
+	Exact bool     `json:"exact,omitempty"`
 }
 
 // Packets is the extension output and how source packets are handled.
@@ -254,7 +255,14 @@ func (t *Template) check() error {
 		}
 	}
 	if t.Fees != nil {
-		if err := t.Fees.Max.check("fees max", 0, math.MaxInt64); err != nil {
+		var minFee int64
+		if t.Fees.Exact {
+			if t.Type != "onchain" {
+				return bad("only an onchain template can specify an exact fee")
+			}
+			minFee = 1
+		}
+		if err := t.Fees.Max.check("fees max", minFee, math.MaxInt64); err != nil {
 			return err
 		}
 	}

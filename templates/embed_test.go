@@ -22,6 +22,14 @@ func TestTemplates(t *testing.T) {
 	}
 }
 
+func TestRegisteredExcludesOnchainHTLCV2(t *testing.T) {
+	artifacts, docs := Registered()
+	_, embeddedArtifact := artifacts["unified-htlc-v2.json"]
+	_, embeddedTemplate := docs["htlc_onchain_v2.json"]
+	require.False(t, embeddedArtifact)
+	require.False(t, embeddedTemplate)
+}
+
 func TestCompiler02Templates(t *testing.T) {
 	fixtures := []struct{ name, id string }{
 		{"renew.json", "c5ddd38b46ed6291f7936a75bb8e228dfaceda4e0929d4af3d71b8bf9470ac6d"},

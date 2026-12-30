@@ -45,15 +45,20 @@ const (
 func registerTemplate(t *testing.T, d executor, file string) string {
 	t.Helper()
 	doc := fixture(t, file)
-	for id, raw := range artifacts(t) {
-		if bytes.Contains(raw, []byte(id)) {
-			_, err := d.registry.RegisterArtifact(
-				t.Context(), &executorv1.RegisterArtifactRequest{Document: string(raw)},
-			)
-			require.NoError(t, err)
-		}
+	parsed, err := template.Decode(doc)
+	require.NoError(t, err)
+	docs := artifacts(t)
+	for _, id := range parsed.ArtifactIDs() {
+		require.NotEmpty(t, docs[id], "missing artifact %s", id)
+		resp, err := d.registry.RegisterArtifact(
+			t.Context(), &executorv1.RegisterArtifactRequest{Document: string(docs[id])},
+		)
+		require.NoError(t, err)
+		require.Equal(t, id, resp.Artifact.Id)
 	}
-	return registerDocument(t, d, doc)
+	id := registerDocument(t, d, doc)
+	require.Equal(t, parsed.ID(), id)
+	return id
 }
 
 func registerDocument(t *testing.T, d executor, doc []byte) string {

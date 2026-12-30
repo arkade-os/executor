@@ -445,9 +445,10 @@ func readSealed(v any, path string) (Sealed, error) {
 
 func readFees(v any, path string) (Fees, error) {
 	var out Fees
-	r := newObject(v, path, "from", "max")
+	r := newObject(v, path, "from", "max", "exact")
 	field(r, "from", &out.From, required, readString)
 	field(r, "max", &out.Max, required, readIntOrVar)
+	field(r, "exact", &out.Exact, optional, readTrue)
 	return out, r.err
 }
 

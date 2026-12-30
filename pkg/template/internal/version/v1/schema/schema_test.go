@@ -61,14 +61,24 @@ func TestDecodeRejects(t *testing.T) {
 		"unknown field":         func(m map[string]any) { m["extra"] = 1 },
 		"field in another case": func(m map[string]any) { m["Fees"] = m["fees"] },
 		"null fees":             func(m map[string]any) { m["fees"] = nil },
-		"null packets":          func(m map[string]any) { m["packets"] = nil },
-		"null delegation":       func(m map[string]any) { m["delegation"] = nil },
-		"null variables":        func(m map[string]any) { m["variables"] = nil },
-		"schedule on input":     func(m map[string]any) { in(m)["schedule"] = map[string]any{"immediate": true} },
-		"secrets":               func(m map[string]any) { m["secrets"] = map[string]any{} },
-		"top-level trigger":     func(m map[string]any) { m["trigger"] = map[string]any{} },
-		"old type":              func(m map[string]any) { m["type"] = "intent" },
-		"immediate false":       func(m map[string]any) { m["delegation"] = schedule(map[string]any{"immediate": false}) },
+		"zero exact fee": func(m map[string]any) {
+			m["fees"] = map[string]any{"from": "funds", "max": 0, "exact": true}
+		},
+		"exact proof fee": func(m map[string]any) {
+			m["type"] = "proof"
+			m["fees"].(map[string]any)["exact"] = true
+		},
+		"false exact fee": func(m map[string]any) {
+			m["fees"].(map[string]any)["exact"] = false
+		},
+		"null packets":      func(m map[string]any) { m["packets"] = nil },
+		"null delegation":   func(m map[string]any) { m["delegation"] = nil },
+		"null variables":    func(m map[string]any) { m["variables"] = nil },
+		"schedule on input": func(m map[string]any) { in(m)["schedule"] = map[string]any{"immediate": true} },
+		"secrets":           func(m map[string]any) { m["secrets"] = map[string]any{} },
+		"top-level trigger": func(m map[string]any) { m["trigger"] = map[string]any{} },
+		"old type":          func(m map[string]any) { m["type"] = "intent" },
+		"immediate false":   func(m map[string]any) { m["delegation"] = schedule(map[string]any{"immediate": false}) },
 		"schedule two keys": func(m map[string]any) {
 			m["delegation"] = schedule(map[string]any{"immediate": true, "min_confirmations": 1})
 		},
