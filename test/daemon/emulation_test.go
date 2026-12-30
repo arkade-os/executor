@@ -126,12 +126,19 @@ func TestDefaultOnchainHTLCClaimPaysTheReceiver(t *testing.T) {
 	require.Zero(t, failures(t, d, templateID))
 }
 
-func TestDefaultOnchainHTLCClaimRequiresExactFunding(t *testing.T) {
+func TestRegisteredOnchainHTLCClaimRequiresExactFunding(t *testing.T) {
 	d := Start(
-		t, WithSealingKey, WithDefaultTemplates, WithTemplateMaxFailures(1),
+		t, WithSealingKey, WithTemplateMaxFailures(1),
 		WithRetryDelay(100*time.Millisecond),
 	)
-	templateID := defaultTemplate(t, "htlc_onchain_v2.json")
+	artifact := fixture(t, "artifacts/unified-htlc-v2.json")
+	code, body := post(
+		t, d.AdminURL+"/v1/artifact", map[string]string{"document": string(artifact)},
+	)
+	require.Equal(t, http.StatusOK, code, string(body))
+	templateID := registerDoc(t, d, fixture(t, "htlc_onchain_v2.json"))
+	registered := getTemplate(t, d, templateID)
+	require.Equal(t, []string{decodeArtifact(t, body).ID}, registered.ArtifactIDs)
 	sw := newHTLC(t, d, templateID)
 	program := bytes.Repeat([]byte{7}, 20)
 	receiver := append([]byte{0, 20}, program...)
@@ -143,9 +150,8 @@ func TestDefaultOnchainHTLCClaimRequiresExactFunding(t *testing.T) {
 
 	d.Chain.Fund(w.Inputs[0].Script, 11_001)
 	d.Chain.Mine(1)
-	require.Eventually(t, func() bool {
-		return len(listAttempts(t, d, w.ID)) > 1
-	}, 5*time.Second, 50*time.Millisecond)
+	attempts := waitAttempts(t, d, w.ID, 2, "failed")
+	require.Contains(t, attempts[0].Error, "ineligible")
 	require.Empty(t, d.Chain.Broadcasts())
 	require.Equal(t, "active", getTemplate(t, d, templateID).Status)
 

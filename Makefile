@@ -62,7 +62,6 @@ artifacts:
 	$(ARKADEC) templates/artifacts/delegated_vtxo.ark -o templates/artifacts/delegated_vtxo.json
 	$(ARKADEC) templates/artifacts/delegated_boarding.ark -o templates/artifacts/delegated_boarding.json
 	$(ARKADEC) templates/artifacts/htlc.ark -o templates/artifacts/htlc.json
-	$(ARKADEC) templates/artifacts/unified-htlc-v2.ark -o templates/artifacts/unified-htlc-v2.json
 	$(ARKADEC) templates/artifacts/delegated_collab_exit.ark -o templates/artifacts/delegated_collab_exit.json
 
 ## migration: create a postgres migration file (e.g. make FILE=add_x migration)

@@ -680,12 +680,12 @@ func TestHTLCOnchainCovenant(t *testing.T) {
 }
 
 func TestIDHTLCOnchainV2(t *testing.T) {
-	tmpl := arkdDefault(t, "htlc_onchain_v2.json")
+	tmpl := parseFixture(t, "htlc_onchain_v2.json")
 	require.Equal(t, onchainHTLCV2ID, tmpl.ID())
 }
 
 func TestBuildHTLCOnchainV2Destinations(t *testing.T) {
-	tmpl := arkdDefault(t, "htlc_onchain_v2.json")
+	tmpl := parseFixture(t, "htlc_onchain_v2.json")
 	key := testKey(t, 6).SerializeCompressed()[1:]
 	short := key[:20]
 	for _, dest := range []struct {
@@ -754,7 +754,7 @@ func TestBuildHTLCOnchainV2Destinations(t *testing.T) {
 }
 
 func TestBuildHTLCOnchainV2RefusesIneligibleCoins(t *testing.T) {
-	tmpl := arkdDefault(t, "htlc_onchain_v2.json")
+	tmpl := parseFixture(t, "htlc_onchain_v2.json")
 	for _, tc := range []struct {
 		name    string
 		funding int64
@@ -779,7 +779,7 @@ func TestBuildHTLCOnchainV2RefusesIneligibleCoins(t *testing.T) {
 }
 
 func TestInstantiateHTLCOnchainV2RefusesZeroFeeCap(t *testing.T) {
-	tmpl := arkdDefault(t, "htlc_onchain_v2.json")
+	tmpl := parseFixture(t, "htlc_onchain_v2.json")
 	_, err := tmpl.Instantiate(model.Context{
 		Keys: model.Keys{Operator: testKey(t, 3)}, Variables: htlcOnchainV2Variables(t, 0),
 		Decrypt: func(ciphertext []byte) ([]byte, error) { return ciphertext, nil },
@@ -788,7 +788,7 @@ func TestInstantiateHTLCOnchainV2RefusesZeroFeeCap(t *testing.T) {
 }
 
 func TestInstantiateHTLCOnchainV2RefusesMismatchedReceiver(t *testing.T) {
-	tmpl := arkdDefault(t, "htlc_onchain_v2.json")
+	tmpl := parseFixture(t, "htlc_onchain_v2.json")
 	long := bytes.Repeat([]byte{7}, 32)
 	short := long[:20]
 	pkh := append(append([]byte{0x76, 0xa9, 20}, short...), 0x88, 0xac)
@@ -828,20 +828,20 @@ func TestInstantiateHTLCOnchainV2RefusesMismatchedReceiver(t *testing.T) {
 	}
 }
 
-func TestBindHTLCOnchainV2ChecksOnlyTheStockTemplate(t *testing.T) {
-	stock := arkdDefault(t, "htlc_onchain_v2.json")
+func TestBindHTLCOnchainV2ChecksOnlyTheRegisteredTemplate(t *testing.T) {
+	registered := parseFixture(t, "htlc_onchain_v2.json")
 	doc := edited(t, fixture(t, "htlc_onchain_v2.json"), func(m map[string]any) {
 		schedule := m["delegation"].(map[string]any)["schedule"].(map[string]any)
 		schedule["htlc"].(map[string]any)["min_confirmations"] = 2
 	})
 	other, err := Parse(doc, artifacts(t))
 	require.NoError(t, err)
-	require.NotEqual(t, stock.ID(), other.ID())
-	require.Equal(t, stock.SpendID(), other.SpendID())
+	require.NotEqual(t, registered.ID(), other.ID())
+	require.Equal(t, registered.SpendID(), other.SpendID())
 	vars := htlcOnchainV2Variables(t, 500)
 	vars["receiver_script"][2] ^= 1
 	b := model.Bindings{Keys: model.Keys{Operator: testKey(t, 3)}, Variables: vars}
-	_, err = stock.Bind(b)
+	_, err = registered.Bind(b)
 	require.ErrorIs(t, err, failure.ErrInvalidVariables)
 	_, err = other.Bind(b)
 	require.NoError(t, err)

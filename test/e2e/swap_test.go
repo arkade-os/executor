@@ -136,8 +136,10 @@ func TestDefaultHTLCClaimSkipsACoinWithoutTheAsset(t *testing.T) {
 
 func TestDefaultOnchainHTLCClaim(t *testing.T) {
 	d := start(t)
-	v2 := defaultTemplate(t, "htlc_onchain_v2.json")
-	defs := append(defaultTemplates(t, "htlc_onchain.json"), compiledDefault{"v2 P2WPKH", v2})
+	v2 := registerTemplate(t, d, "htlc_onchain_v2.json")
+	defs := append(
+		defaultTemplates(t, "htlc_onchain.json"), compiledDefault{"registered v2 P2WPKH", v2},
+	)
 	for _, def := range defs {
 		t.Run(def.compiler, func(t *testing.T) {
 			swap := newHTLC(t, d, def.templateID)

@@ -6,8 +6,8 @@ Alpha software: use at your own risk.
 a delegation on the addresses of its template inputs; every spend is co-signed only if it satisfies
 the template's covenant, by arkd's signer.
 
-The default templates are registered at startup: `renew`, `board` (non-interactive boarding), `htlc`,
-`htlc_onchain` and `htlc_onchain_v2` (the receiver's claim of an HTLC), and `collab_exit` (a
+The default templates are registered at startup: `renew`, `board` (non-interactive boarding), `htlc`
+and `htlc_onchain` (the receiver's claim of an HTLC, virtual or onchain), and `collab_exit` (a
 non-interactive collaborative exit to a segwit address).
 
 ## Emulation
@@ -43,7 +43,18 @@ coin arkd would refuse to claim: one below `min_claim_sat` or holding less than 
 of the asset, and onchain one below `min_claim_sat` plus `claim_fee_cap_sat` or locked with a
 `min_asset_amount`.
 
-For an exact bitcoin deposit, `htlc_onchain_v2` pays `min_claim_sat` to the full `receiver_script`.
+### Register an exact Bitcoin claim
+
+For exact payouts, register the two documents from the TypeScript SDK on the private admin
+port before accepting delegations. Send each document as the JSON string field `document`,
+and check the returned id before continuing.
+
+1. POST `packages/sdk/src/script/contracts/unified-htlc-v2.json` to `/v1/artifact` and expect
+   `5c51bd7834e8cf2fa08609646d875ff004a0d1c7ccce14c8a4de6aa6cb50935b`.
+2. POST `packages/sdk/src/script/executor/unified_onchain_claim_v2.json` to `/v1/template` and
+   expect `e3fd7b06a1e4e71b75bdb4a04a3a22895d96ec1234fc2921d3228df6bf7cfd01`.
+
+The registered template pays `min_claim_sat` to the full `receiver_script`.
 The contract commits to `receiver_version` and `receiver_program` together. Supply the witness
 version and program for P2WPKH, P2WSH or P2TR, or -1 and SHA256 of the entire script for P2PKH or
 P2SH. Fund exactly `min_claim_sat + claim_fee_cap_sat` and set `min_asset_amount` to zero.
